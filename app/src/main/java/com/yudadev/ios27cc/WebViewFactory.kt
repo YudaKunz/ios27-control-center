@@ -81,7 +81,12 @@ object WebViewFactory {
         webView.addJavascriptInterface(
             ConnectivityBridge(
                 context = context,
-                onDismissRequest = onDismissRequest
+                onDismissRequest = onDismissRequest,
+                onStateSyncRequest = {
+                    if (webView.isAttachedToWindow) {
+                        syncConnectivityState(webView)
+                    }
+                }
             ),
             "ConnectivityBridge"
         )

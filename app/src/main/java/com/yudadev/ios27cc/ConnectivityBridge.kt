@@ -7,14 +7,17 @@ import android.webkit.JavascriptInterface
 
 class ConnectivityBridge(
     private val context: Context,
-    private val onDismissRequest: (() -> Unit)? = null
+    private val onDismissRequest: (() -> Unit)? = null,
+    private val onStateSyncRequest: (() -> Unit)? = null
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @JavascriptInterface
     fun toggle(key: String) {
         mainHandler.post {
-            ConnectivityController.toggle(context, key)
+            ConnectivityController.toggle(context, key) {
+                onStateSyncRequest?.invoke()
+            }
         }
     }
 

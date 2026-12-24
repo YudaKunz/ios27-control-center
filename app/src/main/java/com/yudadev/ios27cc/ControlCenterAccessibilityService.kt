@@ -2,7 +2,6 @@ package com.yudadev.ios27cc
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.GestureDescription
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
@@ -15,9 +14,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.Path
 import android.graphics.PixelFormat
-import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.location.LocationManager
 import android.net.ConnectivityManager
@@ -37,8 +34,6 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
 import android.view.animation.PathInterpolator
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -92,8 +87,6 @@ class ControlCenterAccessibilityService : AccessibilityService() {
     private var currentProgress = 0f
 
     private var stateReceiverRegistered = false
-    private var qsBusy = false
-    private var qsAttemptRunnable: Runnable? = null
 
     private val pauseWebViewRunnable = Runnable {
         if (!isOpen && !isDragging && !isAnimating) {
@@ -117,7 +110,7 @@ class ControlCenterAccessibilityService : AccessibilityService() {
         private var activeDy = 0f
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-            if (!isOpen || isAnimating || qsBusy) return false
+            if (!isOpen || isAnimating) return false
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dragMode = DRAG_NONE
@@ -256,7 +249,7 @@ class ControlCenterAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Hemat CPU & RAM di Redmi Note 8
+        // Kosong agar hemat CPU & RAM di Redmi Note 8
     }
 
     override fun onInterrupt() {
@@ -514,229 +507,6 @@ class ControlCenterAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {
         }
     }
-
-    // ==================== QUICK SETTINGS AUTO-CLICK (TANPA PANEL SISTEM) ====================
-
-    fun toggleViaQuickSettings(key: String, targetOn: Boolean) {
-        if (qsBusy) return
-        qsBusy = true
-        val overlayWasOpen = isOpen
-
-        if (overlayWasOpen) {
-            // Lepas focus agar GLOBAL_ACTION_BACK menutup shade MIUI, tetapi touch tetap tertahan di overlay
-            updateOverlayWindow(focusable = false, touchable = true, collapsed = false)
-        }
-
-        val opened = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
-        if (!opened) {
-            finishQsCycle(overlayWasOpen)
-            Toast.makeText(this, "Sistem gagal memicu toggle $key", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val startTime = System.currentTimeMillis()
-        var scrolledOnce = false
-
-        val scanner = object : Runnable {
-            override fun run() {
-                val elapsed = System.currentTimeMillis() - startTime
-                val clicked = findAndClickSystemTile(key)
-                if (clicked) {
-                    mainHandler.postDelayed({
-                        collapseSystemShadeAndFinish(overlayWasOpen, attemptsLeft = 2)
-                    }, 160L)
-                    return
-                }
-                if (!scrolledOnce && elapsed > 420L) {
-                    scrolledOnce = true
-                    scrollSystemQsForward()
-                }
-                if (elapsed > 1400L) {
-                    collapseSystemShadeAndFinish(overlayWasOpen, attemptsLeft = 2)
-                    return
-                }
-                mainHandler.postDelayed(this, 85L)
-            }
-        }
-        qsAttemptRunnable = scanner
-        mainHandler.postDelayed(scanner, 160L)
-    }
-
-    private fun collapseSystemShadeAndFinish(overlayWasOpen: Boolean, attemptsLeft: Int) {
-        if (attemptsLeft > 0 && isSystemShadeExpanded()) {
-            performGlobalAction(GLOBAL_ACTION_BACK)
-            mainHandler.postDelayed({
-                collapseSystemShadeAndFinish(overlayWasOpen, attemptsLeft - 1)
-            }, 220L)
-            return
-        }
-        finishQsCycle(overlayWasOpen)
-    }
-
-    private fun finishQsCycle(overlayWasOpen: Boolean) {
-        qsAttemptRunnable?.let { mainHandler.removeCallbacks(it) }
-        qsAttemptRunnable = null
-        qsBusy = false
-        if (overlayWasOpen && isOpen) {
-            updateOverlayWindow(focusable = true, touchable = true, collapsed = false)
-            overlayContainer?.requestFocus()
-        }
-        mainHandler.postDelayed({ pushConnectivityState() }, 120L)
-        mainHandler.postDelayed({ pushConnectivityState() }, 480L)
-        mainHandler.postDelayed({ pushConnectivityState() }, 1050L)
-    }
-
-    private fun isSystemShadeExpanded(): Boolean {
-        return try {
-            val rect = Rect()
-            val list = windows ?: return false
-            for (w in list) {
-                val root = w.root ?: continue
-                if (root.packageName?.toString() != "com.android.systemui") continue
-                root.getBoundsInScreen(rect)
-                if (rect.height() > screenH * 0.35f) return true
-            }
-            false
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun scrollSystemQsForward() {
-        val roots = collectSystemUiRoots()
-        for (root in roots) {
-            val queue = ArrayDeque<AccessibilityNodeInfo>()
-            queue.add(root)
-            var visited = 0
-            while (queue.isNotEmpty() && visited < 220) {
-                val n = queue.removeFirst()
-                visited++
-                if (n.isScrollable) {
-                    val ok = n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-                    if (ok) return
-                }
-                for (i in 0 until n.childCount) {
-                    n.getChild(i)?.let { queue.add(it) }
-                }
-            }
-        }
-        // Fallback geser kiri di area tengah atas panel MIUI
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            val path = Path().apply {
-                moveTo(screenW * 0.80f, screenH * 0.34f)
-                lineTo(screenW * 0.20f, screenH * 0.34f)
-            }
-            val gesture = GestureDescription.Builder()
-                .addStroke(GestureDescription.StrokeDescription(path, 0, 180))
-                .build()
-            dispatchGesture(gesture, null, null)
-        }
-    }
-
-    private fun collectSystemUiRoots(): List<AccessibilityNodeInfo> {
-        val out = mutableListOf<AccessibilityNodeInfo>()
-        try {
-            val list = windows
-            if (list != null) {
-                for (w in list) {
-                    if (w.type != AccessibilityWindowInfo.TYPE_SYSTEM) continue
-                    val root = w.root ?: continue
-                    if (root.packageName?.toString() == "com.android.systemui") {
-                        out.add(root)
-                    }
-                }
-            }
-        } catch (_: Exception) {
-        }
-        if (out.isEmpty()) {
-            try {
-                val active = rootInActiveWindow
-                if (active != null && active.packageName?.toString() == "com.android.systemui") {
-                    out.add(active)
-                }
-            } catch (_: Exception) {
-            }
-        }
-        return out
-    }
-
-    private fun findAndClickSystemTile(key: String): Boolean {
-        val (includes, excludes) = tileKeywords(key)
-        if (includes.isEmpty()) return false
-        val roots = collectSystemUiRoots()
-        if (roots.isEmpty()) return false
-
-        val exactCandidates = mutableListOf<AccessibilityNodeInfo>()
-        val softCandidates = mutableListOf<AccessibilityNodeInfo>()
-
-        for (root in roots) {
-            val queue = ArrayDeque<AccessibilityNodeInfo>()
-            queue.add(root)
-            var visited = 0
-            while (queue.isNotEmpty() && visited < 420) {
-                val n = queue.removeFirst()
-                visited++
-                val text = n.text?.toString()?.trim()?.lowercase().orEmpty()
-                val desc = n.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
-                val combined = "$text | $desc"
-
-                if (combined != " | " && excludes.none { combined.contains(it) }) {
-                    val primaryText = desc.substringBefore(",").trim()
-                    val primaryLabel = text.substringBefore(",").trim()
-                    val isExact = includes.any { kw ->
-                        primaryText == kw || primaryLabel == kw ||
-                            primaryText.startsWith("$kw ") || primaryLabel.startsWith("$kw ")
-                    }
-                    val isSoft = includes.any { kw -> combined.contains(kw) }
-                    if (isExact) exactCandidates.add(n)
-                    else if (isSoft) softCandidates.add(n)
-                }
-                for (i in 0 until n.childCount) {
-                    n.getChild(i)?.let { queue.add(it) }
-                }
-            }
-        }
-
-        val ordered = exactCandidates + softCandidates
-        for (node in ordered) {
-            if (clickClickableAncestor(node)) return true
-        }
-        return false
-    }
-
-    private fun clickClickableAncestor(node: AccessibilityNodeInfo): Boolean {
-        var cur: AccessibilityNodeInfo? = node
-        var depth = 0
-        while (cur != null && depth <= 5) {
-            if (cur.isClickable && cur.isEnabled) {
-                if (cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    return true
-                }
-            }
-            cur = cur.parent
-            depth++
-        }
-        return false
-    }
-
-    private fun tileKeywords(key: String): Pair<List<String>, List<String>> {
-        return when (key) {
-            "wifi" -> listOf("wi-fi", "wifi", "wlan") to listOf("calling", "panggilan", "hotspot", "berbagi", "tether")
-            "airplane" -> listOf("mode pesawat", "pesawat", "airplane mode", "airplane", "flight mode") to emptyList()
-            "data" -> listOf("data seluler", "mobile data", "data selular", "cellular data") to listOf("hemat", "saver", "limit", "batas", "roaming", "hotspot")
-            "bluetooth" -> listOf("bluetooth") to emptyList()
-            "hotspot" -> listOf("hotspot pribadi", "personal hotspot", "hotspot seluler", "hotspot", "penambatan", "tethering") to emptyList()
-            "location" -> listOf("lokasi", "location", "gps") to listOf("riwayat", "history", "izin", "permission")
-            "vpn" -> listOf("vpn") to emptyList()
-            "nfc" -> listOf("nfc") to emptyList()
-            "airdrop" -> listOf("mi share", "berbagi langsung", "quick share", "nearby share") to emptyList()
-            "battery_saver" -> listOf("penghemat baterai", "battery saver", "hemat baterai", "hemat daya") to emptyList()
-            "dark_mode" -> listOf("mode gelap", "dark mode") to emptyList()
-            else -> emptyList<String>() to emptyList()
-        }
-    }
-
-    // ==================== TRIGGER & ANIMASI SLIDE ====================
 
     @SuppressLint("ClickableViewAccessibility")
     private fun addTriggerHandle() {

@@ -1,10 +1,11 @@
 package com.yudadev.ios27cc
 
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.ContentResolver
 import android.content.Context
-import android.content.Intent
+import android.content.res.Configuration
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -22,6 +23,7 @@ import java.io.File
 object ConnectivityController {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeToast: Toast? = null
     private val suPaths = arrayOf(
         "/system/bin/su",
         "/system/xbin/su",
@@ -96,16 +98,16 @@ object ConnectivityController {
         }
     }
 
-    fun toggle(context: Context, rawKey: String) {
+    fun toggle(context: Context, rawKey: String, onStateSync: (() -> Unit)? = null) {
         val key = normalizeKey(rawKey)
         if (key.isEmpty()) return
         val appCtx = context.applicationContext
         val currentOn = getFeatureState(appCtx, key)
         val targetOn = !currentOn
 
-        // 1. API Native langsung (0ms, tanpa panel)
+        // 1. API Native langsung (0ms, tanpa menggerakkan UI sistem)
         if (tryDirectNativeToggle(appCtx, key, targetOn)) {
-            scheduleBroadcastSync(appCtx)
+            scheduleBroadcastSync(onStateSync)
             return
         }
 
@@ -116,46 +118,65 @@ object ConnectivityController {
                 Thread {
                     val ok = execSu(cmd)
                     if (ok) {
-                        scheduleBroadcastSync(appCtx)
+                        scheduleBroadcastSync(onStateSync)
                     } else {
-                        mainHandler.post { runAccessibilityFallback(appCtx, key, targetOn) }
+                        mainHandler.post { notifyBlockedSilentToggle(appCtx, key, onStateSync) }
                     }
                 }.start()
                 return
             }
         }
 
-        // 3. WRITE_SECURE_SETTINGS bila izin diberikan lewat ADB
+        // 3. WRITE_SECURE_SETTINGS bila izin diberikan sekali via ADB (0ms, senyap)
         if (trySecureSettingsToggle(appCtx, key, targetOn)) {
-            scheduleBroadcastSync(appCtx)
+            scheduleBroadcastSync(onStateSync)
             return
         }
 
-        // 4. Klik ubin Quick Settings otomatis di balik overlay gelap (tanpa panel sistem tampil)
-        runAccessibilityFallback(appCtx, key, targetOn)
+        // 4. Tidak pernah membuka Quick Settings / panel sistem otomatis
+        notifyBlockedSilentToggle(appCtx, key, onStateSync)
     }
 
-    private fun runAccessibilityFallback(context: Context, key: String, targetOn: Boolean) {
-        val svc = ControlCenterAccessibilityService.instance
-        if (svc == null) {
-            Toast.makeText(
-                context,
-                "Aktifkan Aksesibilitas iOS 27 CC agar tombol $key bisa mengatur sistem langsung",
-                Toast.LENGTH_LONG
-            ).show()
-            scheduleBroadcastSync(context)
-            return
+    private fun notifyBlockedSilentToggle(
+        context: Context,
+        key: String,
+        onStateSync: (() -> Unit)?
+    ) {
+        val msg = when (key) {
+            "location" -> "Lokasi butuh izin ADB WRITE_SECURE_SETTINGS agar bisa diubah diam-diam"
+            "battery_saver" -> "Hemat Daya butuh izin ADB WRITE_SECURE_SETTINGS agar bisa diubah diam-diam"
+            "dark_mode" -> "Mode Gelap butuh izin ADB WRITE_SECURE_SETTINGS agar bisa diubah diam-diam"
+            "bluetooth" -> "Bluetooth di Android 13+ diblokir tanpa Root atau Shizuku"
+            else -> "${featureLabel(key)} diblokir Android 10+ untuk diubah diam-diam tanpa Root atau Shizuku"
         }
-        svc.toggleViaQuickSettings(key, targetOn)
+        activeToast?.cancel()
+        activeToast = Toast.makeText(context, msg, Toast.LENGTH_SHORT).also { it.show() }
+        onStateSync?.invoke()
+        ControlCenterAccessibilityService.instance?.pushConnectivityState()
     }
 
-    private fun scheduleBroadcastSync(context: Context) {
-        val svc = ControlCenterAccessibilityService.instance ?: return
-        mainHandler.postDelayed({ svc.pushConnectivityState() }, 180L)
-        mainHandler.postDelayed({ svc.pushConnectivityState() }, 550L)
-        mainHandler.postDelayed({ svc.pushConnectivityState() }, 1100L)
+    private fun featureLabel(key: String): String = when (key) {
+        "wifi" -> "Wi-Fi"
+        "airplane" -> "Mode Pesawat"
+        "data" -> "Data Seluler"
+        "hotspot" -> "Hotspot"
+        "vpn" -> "VPN"
+        "nfc" -> "NFC"
+        "airdrop" -> "Berbagi Cepat"
+        else -> key
     }
 
+    private fun scheduleBroadcastSync(onStateSync: (() -> Unit)?) {
+        val push = {
+            onStateSync?.invoke()
+            ControlCenterAccessibilityService.instance?.pushConnectivityState()
+        }
+        mainHandler.postDelayed({ push() }, 160L)
+        mainHandler.postDelayed({ push() }, 500L)
+        mainHandler.postDelayed({ push() }, 1050L)
+    }
+
+    @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
     private fun tryDirectNativeToggle(context: Context, key: String, targetOn: Boolean): Boolean {
         return try {
@@ -202,6 +223,9 @@ object ConnectivityController {
                 "battery_saver" -> {
                     Settings.Global.putInt(cr, "low_power", if (targetOn) 1 else 0)
                 }
+                "dark_mode" -> {
+                    Settings.Secure.putInt(cr, "ui_night_mode", if (targetOn) 2 else 1)
+                }
                 else -> false
             }
         } catch (_: SecurityException) {
@@ -233,6 +257,7 @@ object ConnectivityController {
                 }
             }
             "battery_saver" -> "settings put global low_power $flagInt"
+            "dark_mode" -> "settings put secure ui_night_mode ${if (targetOn) 2 else 1}"
             else -> null
         }
     }
@@ -277,6 +302,7 @@ object ConnectivityController {
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun isMobileDataOn(context: Context, cr: ContentResolver): Boolean {
         if (isAirplaneOn(cr)) return false
         try {
@@ -286,6 +312,7 @@ object ConnectivityController {
                     return tm.isDataEnabled
                 }
             }
+        } catch (_: SecurityException) {
         } catch (_: Exception) {
         }
         return try {
@@ -295,6 +322,7 @@ object ConnectivityController {
         }
     }
 
+    @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
     private fun isBluetoothOn(context: Context): Boolean {
         return try {
@@ -369,7 +397,7 @@ object ConnectivityController {
     }
 
     private fun isDarkModeOn(context: Context): Boolean {
-        val uiMode = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
-        return uiMode == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val uiMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return uiMode == Configuration.UI_MODE_NIGHT_YES
     }
 }
