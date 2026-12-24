@@ -49,6 +49,13 @@ class ControlCenterBridge(
 
     @JavascriptInterface
     fun callBridge(action: String, value: String = "") {
+        // CONN_ROUTE_V3
+        val __connKey = ConnectivityController.normalizeKey(action)
+        if (__connKey.isNotEmpty()) {
+            ConnectivityController.toggle(context, __connKey)
+            return
+        }
+
         val normalizedAction = action.trim().lowercase()
         val normalizedValue = value.trim()
 

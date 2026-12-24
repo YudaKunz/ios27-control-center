@@ -78,6 +78,14 @@ object WebViewFactory {
             "AndroidBridge"
         )
 
+        webView.addJavascriptInterface(
+            ConnectivityBridge(
+                context = context,
+                onDismissRequest = onDismissRequest
+            ),
+            "ConnectivityBridge"
+        )
+
         var readyFired = false
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
@@ -179,6 +187,18 @@ object WebViewFactory {
             if (typeof window.onAndroidStateReady === "function" && window.AndroidBridge) {
               try {
                 window.onAndroidStateReady(JSON.parse(window.AndroidBridge.getState()));
+              } catch (e) {}
+            }
+        """.trimIndent()
+        view.evaluateJavascript(js, null)
+        syncConnectivityState(view)
+    }
+
+    fun syncConnectivityState(view: WebView) {
+        val js = """
+            if (typeof window.onConnectivityStateReady === "function" && window.ConnectivityBridge) {
+              try {
+                window.onConnectivityStateReady(JSON.parse(window.ConnectivityBridge.getStateJson()));
               } catch (e) {}
             }
         """.trimIndent()

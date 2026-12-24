@@ -7,3 +7,5 @@ local.properties
 dist/
 *.keystore
 *.jks
+
+patch_v3.py

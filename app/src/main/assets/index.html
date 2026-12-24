@@ -1413,6 +1413,34 @@
   }
 </style>
 
+<style id="conn-style-v3">
+  /* Status warna nyata mengikuti hardware Android */
+  [data-cc-key][data-cc-state="on"] {
+    background: linear-gradient(155deg, rgba(10,132,255,0.92), rgba(0,98,214,0.88)) !important;
+    border-color: rgba(145,205,255,0.65) !important;
+    color: #ffffff !important;
+  }
+  [data-cc-key="airplane"][data-cc-state="on"] {
+    background: linear-gradient(155deg, rgba(255,159,10,0.95), rgba(224,122,0,0.92)) !important;
+    border-color: rgba(255,214,140,0.65) !important;
+  }
+  [data-cc-key="data"][data-cc-state="on"],
+  [data-cc-key="hotspot"][data-cc-state="on"] {
+    background: linear-gradient(155deg, rgba(48,209,88,0.92), rgba(24,160,64,0.90)) !important;
+    border-color: rgba(150,245,175,0.65) !important;
+  }
+  [data-cc-key="nfc"][data-cc-state="on"] {
+    background: linear-gradient(155deg, rgba(94,92,230,0.92), rgba(68,66,196,0.90)) !important;
+  }
+  [data-cc-key][data-cc-state="off"] {
+    background: linear-gradient(155deg, rgba(255,255,255,0.16), rgba(24,32,50,0.44)) !important;
+    color: rgba(255,255,255,0.86) !important;
+  }
+  [data-cc-key][data-cc-pending="1"] {
+    opacity: 0.68 !important;
+    transition: opacity 120ms ease !important;
+  }
+</style>
 </head>
 <body>
 
@@ -2965,5 +2993,204 @@
   })();
 </script>
 
+<script id="conn-js-v3">
+  (function () {
+    var lastConnState = {};
+    var pendingTimers = {};
+
+    function normalizeKey(str) {
+      var k = String(str || "").trim().toLowerCase();
+      if (!k) return "";
+      if (k.indexOf("airplane") !== -1 || k.indexOf("pesawat") !== -1 || k.indexOf("flight") !== -1) return "airplane";
+      if (k.indexOf("hotspot") !== -1 || k.indexOf("tether") !== -1 || k.indexOf("penambatan") !== -1) return "hotspot";
+      if (k.indexOf("wi-fi") !== -1 || k.indexOf("wifi") !== -1 || k.indexOf("wlan") !== -1) return "wifi";
+      if (k.indexOf("bluetooth") !== -1 || k === "bt") return "bluetooth";
+      if (k.indexOf("cellular") !== -1 || k.indexOf("mobile") !== -1 || k.indexOf("seluler") !== -1 || k.indexOf("selular") !== -1 || k === "data" || k.indexOf("data sel") !== -1 || k.indexOf("mobile_data") !== -1) return "data";
+      if (k.indexOf("location") !== -1 || k.indexOf("lokasi") !== -1 || k.indexOf("gps") !== -1) return "location";
+      if (k.indexOf("vpn") !== -1) return "vpn";
+      if (k.indexOf("nfc") !== -1) return "nfc";
+      if (k.indexOf("airdrop") !== -1 || k.indexOf("nearby") !== -1 || k.indexOf("mishare") !== -1 || k.indexOf("quickshare") !== -1) return "airdrop";
+      return "";
+    }
+
+    function detectElementKey(el) {
+      if (!el || !el.getAttribute) return "";
+      var attrs = ["data-cc-key", "data-key", "data-toggle", "data-action", "data-tile", "data-cmd", "id", "aria-label", "title"];
+      for (var i = 0; i < attrs.length; i++) {
+        var v = el.getAttribute(attrs[i]);
+        if (v) {
+          var key = normalizeKey(v);
+          if (key) return key;
+        }
+      }
+      var txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (txt.length > 0 && txt.length <= 36) {
+        return normalizeKey(txt);
+      }
+      return "";
+    }
+
+    function tagConnectivityTiles() {
+      var selector = "button, [role='button'], [data-toggle], [data-action], [data-key], [data-tile], .tile, .conn-tile, .conn-btn, .conn-row, .circle-tile, .mini-tile, .card-btn";
+      var nodes = document.querySelectorAll(selector);
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        if (el.id === "btn-settings-inline" || el.id === "btn-edit" || el.id === "power-open-settings") continue;
+        if (el.closest(".modal-backdrop") || el.closest(".jump-rail") || el.closest(".v-slider")) continue;
+        var key = detectElementKey(el);
+        if (key) {
+          el.setAttribute("data-cc-key", key);
+        }
+      }
+    }
+
+    function applyStateToTiles(state) {
+      if (!state || typeof state !== "object") return;
+      lastConnState = state;
+      tagConnectivityTiles();
+      var tagged = document.querySelectorAll("[data-cc-key]");
+      for (var i = 0; i < tagged.length; i++) {
+        var el = tagged[i];
+        var key = el.getAttribute("data-cc-key");
+        if (typeof state[key] === "boolean") {
+          var on = state[key];
+          el.setAttribute("data-cc-state", on ? "on" : "off");
+          el.setAttribute("aria-pressed", on ? "true" : "false");
+          el.removeAttribute("data-cc-pending");
+          if (on) {
+            el.classList.add("active");
+          } else {
+            el.classList.remove("active");
+          }
+        }
+      }
+    }
+
+    window.onConnectivityStateReady = function (state) {
+      applyStateToTiles(state);
+    };
+
+    var origOnAndroidReady = window.onAndroidStateReady;
+    window.onAndroidStateReady = function (state) {
+      if (typeof origOnAndroidReady === "function") {
+        try { origOnAndroidReady(state); } catch (e) {}
+      }
+      if (window.ConnectivityBridge && typeof window.ConnectivityBridge.getStateJson === "function") {
+        try {
+          applyStateToTiles(JSON.parse(window.ConnectivityBridge.getStateJson()));
+        } catch (e) {}
+      }
+    };
+
+    // Intercept klik konektivitas pada capture phase agar tidak membuka panel sistem / state palsu
+    document.addEventListener("click", function (ev) {
+      if (!window.ConnectivityBridge || typeof window.ConnectivityBridge.toggle !== "function") return;
+      var target = ev.target;
+      if (!target || !target.closest) return;
+      if (target.closest(".modal-backdrop") || target.closest(".jump-rail") || target.closest("#btn-settings-inline") || target.closest("#btn-edit")) return;
+
+      var cur = target;
+      var matched = null;
+      var matchedKey = "";
+      var depth = 0;
+      while (cur && cur !== document.body && depth < 5) {
+        var k = cur.getAttribute ? cur.getAttribute("data-cc-key") : "";
+        if (!k) k = detectElementKey(cur);
+        if (k) {
+          matched = cur;
+          matchedKey = k;
+          break;
+        }
+        cur = cur.parentElement;
+        depth++;
+      }
+
+      if (matched && matchedKey) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+
+        matched.setAttribute("data-cc-pending", "1");
+        if (pendingTimers[matchedKey]) clearTimeout(pendingTimers[matchedKey]);
+        pendingTimers[matchedKey] = setTimeout(function () {
+          try {
+            applyStateToTiles(JSON.parse(window.ConnectivityBridge.getStateJson()));
+          } catch (e) {}
+        }, 1800);
+
+        window.ConnectivityBridge.toggle(matchedKey);
+        return;
+      }
+
+      // Ketuk area kaca kosong / header kosong untuk langsung menutup Control Center
+      var cls = String(target.className || "");
+      if (target === document.body || target === document.documentElement ||
+          /(^|\s)(app|page|pages|page-inner|page-content|grid|top-bar|home-indicator)(\s|$)/.test(cls)) {
+        if (typeof window.ConnectivityBridge.requestDismiss === "function") {
+          window.ConnectivityBridge.requestDismiss();
+        }
+      }
+    }, true);
+
+    // Kunci SwipeDismiss saat menyentuh slider vertikal/horizontal atau modal
+    function isInteractiveDragTarget(el) {
+      if (!el || !el.closest) return false;
+      return Boolean(
+        el.closest(".v-slider") ||
+        el.closest("input[type='range']") ||
+        el.closest("[data-slider]") ||
+        el.closest(".progress") ||
+        el.closest(".p2-progress") ||
+        el.closest(".modal-backdrop") ||
+        el.closest(".scrub")
+      );
+    }
+
+    function sendTouchLock(flag) {
+      if (window.ConnectivityBridge && typeof window.ConnectivityBridge.setTouchLock === "function") {
+        try { window.ConnectivityBridge.setTouchLock(flag); } catch (e) {}
+      }
+    }
+
+    document.addEventListener("touchstart", function (ev) {
+      sendTouchLock(isInteractiveDragTarget(ev.target));
+    }, { passive: true, capture: true });
+
+    document.addEventListener("pointerdown", function (ev) {
+      sendTouchLock(isInteractiveDragTarget(ev.target));
+    }, { passive: true, capture: true });
+
+    function unlockTouch() { sendTouchLock(false); }
+    document.addEventListener("touchend", unlockTouch, { passive: true, capture: true });
+    document.addEventListener("touchcancel", unlockTouch, { passive: true, capture: true });
+    document.addEventListener("pointerup", unlockTouch, { passive: true, capture: true });
+    document.addEventListener("pointercancel", unlockTouch, { passive: true, capture: true });
+
+    // Pantau posisi scroll agar geser atas di ujung bawah halaman juga langsung menutup
+    function updateScrollEdges() {
+      if (!window.ConnectivityBridge || typeof window.ConnectivityBridge.setScrollEdges !== "function") return;
+      var scroller = document.querySelector(".pages") || document.querySelector(".page-track") || document.documentElement;
+      var st = scroller ? scroller.scrollTop : 0;
+      var sh = scroller ? scroller.scrollHeight : document.documentElement.scrollHeight;
+      var ch = scroller ? scroller.clientHeight : window.innerHeight;
+      var atTop = st <= 4;
+      var atBottom = (st + ch >= sh - 12);
+      try { window.ConnectivityBridge.setScrollEdges(atTop, atBottom); } catch (e) {}
+    }
+
+    document.addEventListener("scroll", updateScrollEdges, { passive: true, capture: true });
+    window.addEventListener("resize", updateScrollEdges, { passive: true });
+
+    setTimeout(function () {
+      tagConnectivityTiles();
+      updateScrollEdges();
+      if (window.ConnectivityBridge && typeof window.ConnectivityBridge.getStateJson === "function") {
+        try {
+          applyStateToTiles(JSON.parse(window.ConnectivityBridge.getStateJson()));
+        } catch (e) {}
+      }
+    }, 250);
+  })();
+</script>
 </body>
 </html>
