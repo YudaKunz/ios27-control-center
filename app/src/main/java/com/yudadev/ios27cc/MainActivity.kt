@@ -4,17 +4,13 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.PermissionRequest
 import android.webkit.WebView
 import android.widget.FrameLayout
-import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -48,18 +44,27 @@ class MainActivity : AppCompatActivity() {
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             window.attributes = lp
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
 
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#0E172A"))
+            setBackgroundColor(Color.parseColor("#0D162A"))
         }
+
+        val topFallback = getSystemBarHeightDp("status_bar_height", 28)
+        val botFallback = getSystemBarHeightDp("navigation_bar_height", 16)
 
         webView = WebViewFactory.createWebView(
             context = this,
             transparentBackground = false,
+            isOverlay = false,
+            topInsetDp = topFallback,
+            bottomInsetDp = botFallback,
             windowProvider = { window },
             onDismissRequest = { moveTaskToBack(true) },
             onOpenSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
@@ -88,34 +93,14 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // Tombol ⚙ mengambang tipis di pojok kiri bawah untuk masuk ke Pengaturan Aksesibilitas & Diagnostik
-        val settingsFab = TextView(this).apply {
-            text = "⚙"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            gravity = Gravity.CENTER
-            alpha = 0.8f
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#AA1E293B"))
-                setStroke(dp(1), Color.parseColor("#55FFFFFF"))
-            }
-            setOnClickListener {
-                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
-            }
-        }
-        val fabParams = FrameLayout.LayoutParams(dp(40), dp(40)).apply {
-            gravity = Gravity.BOTTOM or Gravity.START
-            leftMargin = dp(16)
-            bottomMargin = dp(24)
-        }
-        root.addView(settingsFab, fabParams)
-
-        ViewCompat.setOnApplyWindowInsetsListener(settingsFab) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            val lp = v.layoutParams as FrameLayout.LayoutParams
-            lp.bottomMargin = bars.bottom + dp(18)
-            v.layoutParams = lp
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val density = resources.displayMetrics.density.coerceAtLeast(1f)
+            val topDp = (bars.top / density).toInt().coerceAtLeast(topFallback)
+            val botDp = (bars.bottom / density).toInt().coerceAtLeast(12)
+            WebViewFactory.applyInsetsAndMode(webView, false, topDp, botDp)
             insets
         }
 
@@ -133,9 +118,19 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun getSystemBarHeightDp(resourceName: String, fallbackDp: Int): Int {
+        val resId = resources.getIdentifier(resourceName, "dimen", "android")
+        if (resId <= 0) return fallbackDp
+        val px = resources.getDimensionPixelSize(resId)
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val dpVal = (px / density).toInt()
+        return if (dpVal > 0) dpVal else fallbackDp
+    }
+
     override fun onResume() {
         super.onResume()
         webView.onResume()
+        WebViewFactory.syncDeviceState(webView)
     }
 
     override fun onPause() {
@@ -149,11 +144,4 @@ class MainActivity : AppCompatActivity() {
         webView.destroy()
         super.onDestroy()
     }
-
-    private fun dp(value: Int): Int =
-        TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            resources.displayMetrics
-        ).toInt()
 }

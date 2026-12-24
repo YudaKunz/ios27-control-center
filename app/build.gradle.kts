@@ -11,8 +11,8 @@ android {
         applicationId = "com.yudadev.ios27cc"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0-alpha"
+        versionCode = 3
+        versionName = "1.1.1"
     }
 
     buildTypes {

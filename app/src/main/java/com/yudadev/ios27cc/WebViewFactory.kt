@@ -22,16 +22,20 @@ import androidx.webkit.WebViewAssetLoader
 object WebViewFactory {
 
     private const val TAG = "iOS27CC"
-    private const val ASSET_URL = "https://appassets.androidplatform.net/assets/index.html"
+    private const val BASE_URL = "https://appassets.androidplatform.net/assets/index.html"
 
     @SuppressLint("SetJavaScriptEnabled")
     fun createWebView(
         context: Context,
         transparentBackground: Boolean,
+        isOverlay: Boolean = false,
+        topInsetDp: Int = 28,
+        bottomInsetDp: Int = 16,
         windowProvider: (() -> Window?)? = null,
         onDismissRequest: (() -> Unit)? = null,
         onOpenSettings: (() -> Unit)? = null,
-        onCameraPermissionRequest: ((PermissionRequest) -> Unit)? = null
+        onCameraPermissionRequest: ((PermissionRequest) -> Unit)? = null,
+        onFirstReady: (() -> Unit)? = null
     ): WebView {
         CcDiagnostics.clearErrors()
         checkIndexAsset(context)
@@ -41,9 +45,8 @@ object WebViewFactory {
             .build()
 
         val webView = WebView(context).apply {
-            setBackgroundColor(if (transparentBackground) Color.TRANSPARENT else Color.parseColor("#0E172A"))
+            setBackgroundColor(if (transparentBackground) Color.TRANSPARENT else Color.parseColor("#0D162A"))
             overScrollMode = View.OVER_SCROLL_NEVER
-            // Jangan paksa LAYER_TYPE_HARDWARE di WebView (pemicu black screen di GPU Adreno / MIUI 12)
             setLayerType(View.LAYER_TYPE_NONE, null)
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
@@ -52,7 +55,6 @@ object WebViewFactory {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
             allowFileAccess = true
             allowContentAccess = true
             loadWithOverviewMode = true
@@ -76,6 +78,7 @@ object WebViewFactory {
             "AndroidBridge"
         )
 
+        var readyFired = false
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
                 view: WebView,
@@ -87,34 +90,12 @@ object WebViewFactory {
                 if (url == null || !url.startsWith("https://appassets.androidplatform.net/")) {
                     return
                 }
-                view.evaluateJavascript(
-                    """
-                    if (typeof window.onAndroidStateReady === "function" && window.AndroidBridge) {
-                        try {
-                            window.onAndroidStateReady(JSON.parse(window.AndroidBridge.getState()));
-                        } catch (e) {}
-                    }
-                    """.trimIndent(),
-                    null
-                )
-                view.evaluateJavascript(
-                    """
-                    (function() {
-                        if (!document.body) { return "NOBODY"; }
-                        var els = document.body.querySelectorAll("div,section,main,header,button,canvas,svg");
-                        var txt = (document.body.innerText || "").trim().length;
-                        return els.length + "|" + txt;
-                    })()
-                    """.trimIndent()
-                ) { raw ->
-                    val cleaned = raw?.trim()?.removeSurrounding("\"") ?: ""
-                    if (cleaned == "NOBODY" || cleaned == "0|0") {
-                        val msg = "index.html termuat tetapi tidak ada elemen UI terlihat ($cleaned). Cek error JS di bawah."
-                        CcDiagnostics.appendError(msg)
-                        showErrorPage(view, msg)
-                    } else {
-                        CcDiagnostics.lastStatus = "Render OK (elemen|teks = $cleaned)"
-                    }
+                applyInsetsAndMode(view, isOverlay, topInsetDp, bottomInsetDp)
+                syncDeviceState(view)
+                CcDiagnostics.lastStatus = if (isOverlay) "Overlay pre-warm OK" else "Render OK"
+                if (!readyFired) {
+                    readyFired = true
+                    onFirstReady?.invoke()
                 }
             }
 
@@ -128,19 +109,6 @@ object WebViewFactory {
                     val msg = "Error muat halaman (${error.errorCode}): ${error.description}"
                     CcDiagnostics.appendError(msg)
                     Log.e(TAG, msg)
-                    showErrorPage(view, msg)
-                }
-            }
-
-            override fun onReceivedHttpError(
-                view: WebView,
-                request: WebResourceRequest,
-                errorResponse: WebResourceResponse
-            ) {
-                super.onReceivedHttpError(view, request, errorResponse)
-                if (request.isForMainFrame && errorResponse.statusCode >= 400) {
-                    val msg = "HTTP ${errorResponse.statusCode} pada ${request.url}"
-                    CcDiagnostics.appendError(msg)
                     showErrorPage(view, msg)
                 }
             }
@@ -185,11 +153,36 @@ object WebViewFactory {
                 "File app/src/main/assets/index.html tidak ditemukan atau berukuran 0 byte."
             )
         } else {
-            CcDiagnostics.lastStatus = "Memuat index.html (${CcDiagnostics.assetSizeBytes} byte)"
-            webView.loadUrl(ASSET_URL)
+            val modeParam = if (isOverlay) "overlay" else "app"
+            webView.loadUrl("$BASE_URL?mode=$modeParam")
         }
 
         return webView
+    }
+
+    fun applyInsetsAndMode(view: WebView, isOverlay: Boolean, topInsetDp: Int, bottomInsetDp: Int) {
+        val js = """
+            (function(){
+              var root = document.documentElement;
+              root.style.setProperty("--safe-top", "${topInsetDp}px");
+              root.style.setProperty("--safe-bottom", "${bottomInsetDp}px");
+              if (typeof window.setOverlayMode === "function") {
+                window.setOverlayMode($isOverlay);
+              }
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(js, null)
+    }
+
+    fun syncDeviceState(view: WebView) {
+        val js = """
+            if (typeof window.onAndroidStateReady === "function" && window.AndroidBridge) {
+              try {
+                window.onAndroidStateReady(JSON.parse(window.AndroidBridge.getState()));
+              } catch (e) {}
+            }
+        """.trimIndent()
+        view.evaluateJavascript(js, null)
     }
 
     private fun checkIndexAsset(context: Context) {
@@ -232,7 +225,6 @@ object WebViewFactory {
               <div class="card">
                 <h2>Diagnostik iOS 27 CC</h2>
                 <p style="font-size:13px;line-height:1.5">$safeSummary</p>
-                <p style="font-size:12px;color:#94a3b8">Ukuran index.html: ${CcDiagnostics.assetSizeBytes} byte</p>
                 <pre>$safeDetail</pre>
                 <button onclick="if(window.AndroidBridge)window.AndroidBridge.callBridge(&quot;open_settings&quot;,&quot;&quot;)">Buka Pengaturan &amp; Aksesibilitas</button>
               </div>

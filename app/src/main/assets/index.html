@@ -1331,6 +1331,88 @@
     margin: 2px 4px 10px;
   }
 </style>
+
+<style id="perf-opt-v2">
+  /* PERF_OPT_V2 */
+  :root {
+    --safe-top: 28px;
+    --safe-bottom: 16px;
+  }
+
+  /* Matikan blur GPU berlapis di Snapdragon 665 / Adreno 610 agar 60fps */
+  .wallpaper::before,
+  .glass,
+  .top-btn,
+  .modal-backdrop,
+  .focus-pill {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .wp-blur-dock {
+    filter: none !important;
+    opacity: 0.28 !important;
+    background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.04)) !important;
+  }
+
+  /* Pertahankan nuansa kaca iOS 27 memakai gradien & specular border 1-pass ringan */
+  .glass {
+    background: linear-gradient(155deg, rgba(255,255,255,0.19), rgba(28,36,56,0.42)) !important;
+    border: 1px solid rgba(255,255,255,0.24) !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.34), 0 6px 16px rgba(0,0,0,0.20) !important;
+  }
+
+  .circle-tile {
+    background: linear-gradient(155deg, rgba(255,255,255,0.18), rgba(24,32,50,0.46)) !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.30), 0 4px 12px rgba(0,0,0,0.18) !important;
+  }
+
+  .top-btn {
+    background: rgba(255,255,255,0.16) !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.30) !important;
+  }
+
+  .v-slider {
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 6px 16px rgba(0,0,0,0.18) !important;
+  }
+
+  .modal-backdrop {
+    background: rgba(6, 10, 20, 0.84) !important;
+  }
+
+  .p1-art.playing {
+    animation: none !important;
+  }
+
+  /* Padding presisi mengikuti tinggi notch & navigation bar Redmi Note 8 */
+  .app {
+    padding-top: calc(var(--safe-top) + 6px) !important;
+    padding-bottom: calc(var(--safe-bottom) + 6px) !important;
+  }
+
+  .home-indicator {
+    bottom: calc(max(var(--safe-bottom), 10px) - 2px) !important;
+  }
+
+  /* Mode Overlay: transparan agar scrim gelap dari Android menyatu full-screen */
+  html.overlay-mode,
+  html.overlay-mode body {
+    background: transparent !important;
+  }
+
+  html.overlay-mode .wallpaper,
+  html.overlay-mode .wp-blur-dock {
+    display: none !important;
+  }
+
+  /* Susun tombol + & setelan rapi di sisi kiri top-bar */
+  .top-left-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+</style>
+
 </head>
 <body>
 
@@ -2829,5 +2911,59 @@
   }
 })();
 </script>
+
+<script id="perf-js-v2">
+  /* PERF_JS_V2 */
+  (function () {
+    window.setOverlayMode = function (flag) {
+      if (flag) document.documentElement.classList.add("overlay-mode");
+      else document.documentElement.classList.remove("overlay-mode");
+    };
+
+    if (window.location.search.indexOf("mode=overlay") !== -1) {
+      window.setOverlayMode(true);
+    }
+
+    // Integrasikan tombol Pengaturan ke top-bar kaca (tanpa tombol bulat tempelan)
+    var topBar = document.querySelector(".top-bar");
+    var editBtn = document.getElementById("btn-edit");
+    if (topBar && editBtn && !document.getElementById("btn-settings-inline")) {
+      var group = document.createElement("div");
+      group.className = "top-left-group";
+      topBar.insertBefore(group, editBtn);
+      group.appendChild(editBtn);
+
+      var gear = document.createElement("button");
+      gear.id = "btn-settings-inline";
+      gear.className = "top-btn";
+      gear.setAttribute("aria-label", "Pengaturan");
+      gear.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+      gear.addEventListener("click", function () {
+        if (window.AndroidBridge && typeof window.AndroidBridge.callBridge === "function") {
+          window.AndroidBridge.callBridge("open_settings", "");
+        }
+      });
+      group.appendChild(gear);
+    }
+
+    // Tambahkan opsi Pengaturan & Aksesibilitas di dalam Power Modal
+    var powerSheet = document.querySelector("#modal-power .modal-sheet");
+    if (powerSheet && !document.getElementById("power-open-settings")) {
+      var btn = document.createElement("button");
+      btn.id = "power-open-settings";
+      btn.className = "modal-btn";
+      btn.textContent = "Pengaturan & Aksesibilitas";
+      btn.addEventListener("click", function () {
+        if (window.AndroidBridge && typeof window.AndroidBridge.callBridge === "function") {
+          window.AndroidBridge.callBridge("open_settings", "");
+        }
+      });
+      var cancelBtn = powerSheet.querySelector("[data-close-modal]");
+      if (cancelBtn) powerSheet.insertBefore(btn, cancelBtn);
+      else powerSheet.appendChild(btn);
+    }
+  })();
+</script>
+
 </body>
 </html>
