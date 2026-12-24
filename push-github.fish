@@ -54,6 +54,10 @@ if command -q gh; and gh auth status >/dev/null 2>&1
 
     echo "[INFO] Memantau build APK v$VERSION_NAME di GitHub Actions..."
     sleep 5
-    gh run watch --exit-status
-    echo "[OK] Rilis siap di: https://github.com/$REPO_NAME/releases/tag/v$VERSION_NAME"
+    if gh run watch --exit-status
+        echo "[OK] Rilis siap di: https://github.com/$REPO_NAME/releases/tag/v$VERSION_NAME"
+    else
+        echo "[ERROR] Build GitHub Actions gagal. Cek log dengan: gh run view --log-failed"
+        exit 1
+    end
 end

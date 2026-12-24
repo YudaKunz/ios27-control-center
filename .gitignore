@@ -9,3 +9,5 @@ dist/
 *.jks
 
 patch_v3.py
+
+*.bak
