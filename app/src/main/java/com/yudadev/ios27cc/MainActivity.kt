@@ -1,23 +1,27 @@
 package com.yudadev.ios27cc
 
 import android.Manifest
-import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
-import android.view.View
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.PermissionRequest
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : AppCompatActivity() {
@@ -34,11 +38,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Edge-to-edge agar tampil full screen di layar notch Redmi Note 8
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val lp = window.attributes
@@ -51,49 +53,17 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = false
         }
 
-        webView = WebView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            overScrollMode = View.OVER_SCROLL_NEVER
-            // Akselerasi GPU Snapdragon 665 untuk blur backdrop-filter yang mulus
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            isVerticalScrollBarEnabled = false
-            isHorizontalScrollBarEnabled = false
-        }
-        setContentView(webView)
-
-        webView.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = true
-            mediaPlaybackRequiresUserGesture = false
-            setSupportZoom(false)
-            builtInZoomControls = false
-            displayZoomControls = false
-            cacheMode = WebSettings.LOAD_DEFAULT
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0E172A"))
         }
 
-        webView.addJavascriptInterface(ControlCenterBridge(this), "AndroidBridge")
-
-        webView.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                // Sinkronkan status baterai, volume, kecerahan & rotasi ke UI jika listener tersedia
-                view?.evaluateJavascript(
-                    """
-                    if (typeof window.onAndroidStateReady === 'function' && window.AndroidBridge) {
-                        try {
-                            window.onAndroidStateReady(JSON.parse(window.AndroidBridge.getState()));
-                        } catch (e) {}
-                    }
-                    """.trimIndent(),
-                    null
-                )
-            }
-        }
-
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) {
+        webView = WebViewFactory.createWebView(
+            context = this,
+            transparentBackground = false,
+            windowProvider = { window },
+            onDismissRequest = { moveTaskToBack(true) },
+            onOpenSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+            onCameraPermissionRequest = { request ->
                 runOnUiThread {
                     val needsCamera = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
                     if (needsCamera && ContextCompat.checkSelfPermission(
@@ -108,7 +78,48 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+        )
+
+        root.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        // Tombol ⚙ mengambang tipis di pojok kiri bawah untuk masuk ke Pengaturan Aksesibilitas & Diagnostik
+        val settingsFab = TextView(this).apply {
+            text = "⚙"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            gravity = Gravity.CENTER
+            alpha = 0.8f
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#AA1E293B"))
+                setStroke(dp(1), Color.parseColor("#55FFFFFF"))
+            }
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+            }
         }
+        val fabParams = FrameLayout.LayoutParams(dp(40), dp(40)).apply {
+            gravity = Gravity.BOTTOM or Gravity.START
+            leftMargin = dp(16)
+            bottomMargin = dp(24)
+        }
+        root.addView(settingsFab, fabParams)
+
+        ViewCompat.setOnApplyWindowInsetsListener(settingsFab) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val lp = v.layoutParams as FrameLayout.LayoutParams
+            lp.bottomMargin = bars.bottom + dp(18)
+            v.layoutParams = lp
+            insets
+        }
+
+        setContentView(root)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -120,13 +131,29 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
 
-        webView.loadUrl("file:///android_asset/index.html")
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+    }
+
+    override fun onPause() {
+        webView.onPause()
+        super.onPause()
     }
 
     override fun onDestroy() {
         webView.stopLoading()
+        (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()
     }
+
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
 }

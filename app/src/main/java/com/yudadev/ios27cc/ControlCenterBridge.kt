@@ -1,6 +1,5 @@
 package com.yudadev.ios27cc
 
-import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -10,19 +9,30 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.view.Window
 import android.webkit.JavascriptInterface
 import android.widget.Toast
 import org.json.JSONObject
 
-class ControlCenterBridge(private val activity: Activity) {
+class ControlCenterBridge(
+    private val context: Context,
+    private val windowProvider: (() -> Window?)? = null,
+    private val onDismissRequest: (() -> Unit)? = null,
+    private val onOpenSettings: (() -> Unit)? = null
+) {
 
-    private val cameraManager = activity.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-    private val audioManager = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val notificationManager = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     private var torchEnabled = false
     private val backCameraId: String? by lazy {
@@ -42,7 +52,7 @@ class ControlCenterBridge(private val activity: Activity) {
         val normalizedAction = action.trim().lowercase()
         val normalizedValue = value.trim()
 
-        activity.runOnUiThread {
+        mainHandler.post {
             when (normalizedAction) {
                 "haptic", "vibrate" -> triggerHaptic()
                 "flashlight", "torch" -> setFlashlight(normalizedValue)
@@ -56,19 +66,42 @@ class ControlCenterBridge(private val activity: Activity) {
                 "dnd", "focus", "silent" -> toggleDndOrFocus(normalizedValue)
                 "mirroring", "screen_mirroring", "cast" -> safeStartActivity(Intent(Settings.ACTION_CAST_SETTINGS))
                 "camera" -> safeStartActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
-                "timer", "clock" -> openTimer()
+                "timer", "clock" -> safeStartActivity(Intent(AlarmClock.ACTION_SHOW_TIMERS))
                 "calculator" -> openCalculator()
-                "power", "settings" -> {
-                    toast("Membuka Setelan (Android membatasi shutdown langsung tanpa root)")
-                    safeStartActivity(Intent(Settings.ACTION_SETTINGS))
+                "open_settings", "settings" -> {
+                    if (onOpenSettings != null) {
+                        onOpenSettings.invoke()
+                    } else {
+                        safeStartActivity(Intent(context, SettingsActivity::class.java))
+                    }
                 }
+                "close", "dismiss" -> onDismissRequest?.invoke()
+                "lock", "lock_screen" -> {
+                    val svc = ControlCenterAccessibilityService.instance
+                    if (svc != null) {
+                        svc.performLockScreen()
+                    } else {
+                        toast("Aktifkan Aksesibilitas iOS 27 CC untuk kunci layar")
+                        safeStartActivity(Intent(context, SettingsActivity::class.java))
+                    }
+                }
+                "power" -> {
+                    val svc = ControlCenterAccessibilityService.instance
+                    if (svc != null) {
+                        svc.performPowerDialog()
+                    } else {
+                        toast("Aktifkan Aksesibilitas untuk menu daya, membuka Setelan")
+                        safeStartActivity(Intent(Settings.ACTION_SETTINGS))
+                    }
+                }
+                "notifications" -> ControlCenterAccessibilityService.instance?.performNotifications()
+                "quick_settings" -> ControlCenterAccessibilityService.instance?.performQuickSettings()
                 "open_write_settings" -> openWriteSettingsPermission()
                 else -> Unit
             }
         }
     }
 
-    // Alias jika JS memanggil window.AndroidBridge.postMessage(action, value)
     @JavascriptInterface
     fun postMessage(action: String, value: String = "") {
         callBridge(action, value)
@@ -78,33 +111,48 @@ class ControlCenterBridge(private val activity: Activity) {
     fun getState(): String {
         val json = JSONObject()
         try {
-            val bm = activity.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
             json.put("battery", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
             json.put("torch", torchEnabled)
             val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
             val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
             json.put("volume", (curVol * 100) / maxVol)
             val sysBright = try {
-                Settings.System.getInt(activity.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+                Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
             } catch (_: Exception) {
                 128
             }
             json.put("brightness", (sysBright * 100) / 255)
             val autoRotate = try {
-                Settings.System.getInt(activity.contentResolver, Settings.System.ACCELEROMETER_ROTATION)
+                Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION)
             } catch (_: Exception) {
                 1
             }
             json.put("rotationLocked", autoRotate == 0)
-            json.put("canWriteSettings", Settings.System.canWrite(activity))
+            json.put("canWriteSettings", Settings.System.canWrite(context))
+            json.put("accessibilityActive", ControlCenterAccessibilityService.instance != null)
         } catch (_: Exception) {
-            // Kembalikan state parsial agar JS tidak crash
         }
         return json.toString()
     }
 
     private fun triggerHaptic() {
-        activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        val view = windowProvider?.invoke()?.decorView
+        if (view != null) {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            return
+        }
+        try {
+            @Suppress("DEPRECATION")
+            val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(18L, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(18L)
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun setFlashlight(value: String) {
@@ -128,25 +176,25 @@ class ControlCenterBridge(private val activity: Activity) {
 
     private fun setBrightness(value: String) {
         val raw = value.toFloatOrNull() ?: return
-        val normalized = (if (value.contains('.') && raw <= 1f) raw else raw / 100f)
+        val normalized = (if (value.contains(".") && raw <= 1f) raw else raw / 100f)
             .coerceIn(0.02f, 1f)
 
-        // Selalu update kecerahan jendela aplikasi langsung (tanpa perlu izin khusus)
-        val lp = activity.window.attributes
-        lp.screenBrightness = normalized
-        activity.window.attributes = lp
+        windowProvider?.invoke()?.let { w ->
+            val lp = w.attributes
+            lp.screenBrightness = normalized
+            w.attributes = lp
+        }
 
-        // Jika izin "Ubah setelan sistem" aktif, terapkan ke seluruh sistem MIUI
-        if (Settings.System.canWrite(activity)) {
+        if (Settings.System.canWrite(context)) {
             try {
                 val sysVal = (normalized * 255).toInt().coerceIn(1, 255)
                 Settings.System.putInt(
-                    activity.contentResolver,
+                    context.contentResolver,
                     Settings.System.SCREEN_BRIGHTNESS_MODE,
                     Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
                 )
                 Settings.System.putInt(
-                    activity.contentResolver,
+                    context.contentResolver,
                     Settings.System.SCREEN_BRIGHTNESS,
                     sysVal
                 )
@@ -157,7 +205,7 @@ class ControlCenterBridge(private val activity: Activity) {
 
     private fun setVolume(value: String) {
         val raw = value.toFloatOrNull() ?: return
-        val normalized = (if (value.contains('.') && raw <= 1f) raw else raw / 100f)
+        val normalized = (if (value.contains(".") && raw <= 1f) raw else raw / 100f)
             .coerceIn(0f, 1f)
         try {
             val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -168,8 +216,8 @@ class ControlCenterBridge(private val activity: Activity) {
     }
 
     private fun toggleRotationLock(value: String) {
-        if (!Settings.System.canWrite(activity)) {
-            toast("Izinkan 'Ubah setelan sistem' untuk kunci rotasi otomatis")
+        if (!Settings.System.canWrite(context)) {
+            toast("Izinkan Ubah setelan sistem untuk kunci rotasi otomatis")
             openWriteSettingsPermission()
             return
         }
@@ -178,13 +226,13 @@ class ControlCenterBridge(private val activity: Activity) {
                 "true", "1", "on", "locked" -> true
                 "false", "0", "off", "unlocked" -> false
                 else -> Settings.System.getInt(
-                    activity.contentResolver,
+                    context.contentResolver,
                     Settings.System.ACCELEROMETER_ROTATION,
                     1
                 ) == 1
             }
             Settings.System.putInt(
-                activity.contentResolver,
+                context.contentResolver,
                 Settings.System.ACCELEROMETER_ROTATION,
                 if (lock) 0 else 1
             )
@@ -195,7 +243,6 @@ class ControlCenterBridge(private val activity: Activity) {
     }
 
     private fun openWifiPanel() {
-        // Android 10+ (MIUI 12) membatasi toggle Wi-Fi langsung; Settings.Panel menampilkan sheet mengambang
         val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             Intent(Settings.Panel.ACTION_WIFI)
         } else {
@@ -230,11 +277,6 @@ class ControlCenterBridge(private val activity: Activity) {
         }
     }
 
-    private fun openTimer() {
-        val intent = Intent(AlarmClock.ACTION_SHOW_TIMERS)
-        safeStartActivity(intent)
-    }
-
     private fun openCalculator() {
         val intent = Intent.makeMainSelectorActivity(
             Intent.ACTION_MAIN,
@@ -246,7 +288,7 @@ class ControlCenterBridge(private val activity: Activity) {
     private fun openWriteSettingsPermission() {
         val intent = Intent(
             Settings.ACTION_MANAGE_WRITE_SETTINGS,
-            Uri.parse("package:${activity.packageName}")
+            Uri.parse("package:${context.packageName}")
         )
         safeStartActivity(intent)
     }
@@ -254,13 +296,13 @@ class ControlCenterBridge(private val activity: Activity) {
     private fun safeStartActivity(intent: Intent) {
         try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            activity.startActivity(intent)
+            context.startActivity(intent)
         } catch (_: Exception) {
             toast("Menu sistem tidak tersedia di perangkat ini")
         }
     }
 
     private fun toast(msg: String) {
-        Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
 }

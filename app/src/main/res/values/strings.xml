@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">iOS 27 CC</string>
+    <string name="accessibility_service_label">iOS 27 Control Center</string>
+    <string name="accessibility_description">Menjalankan pusat kontrol iOS 27 di latar belakang, mengaktifkan area geser pojok kanan atas, dan menjalankan tombol daya serta kunci layar tanpa root.</string>
 </resources>

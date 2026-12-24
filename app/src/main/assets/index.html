@@ -1,0 +1,2833 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1224">
+<title>iOS 27 Control Center</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  :root {
+    --gap: 14px;
+    --pad-x: 18px;
+    --glass-bg: linear-gradient(145deg, rgba(255,255,255,0.22), rgba(255,255,255,0.09));
+    --glass-bg-dark: linear-gradient(145deg, rgba(32,38,54,0.62), rgba(18,22,34,0.52));
+    --glass-border: rgba(255,255,255,0.28);
+    --glass-shadow: inset 0 1px 1px rgba(255,255,255,0.44), inset 0 -1px 1px rgba(0,0,0,0.18), 0 10px 28px rgba(0,0,0,0.28);
+    --blue: #0a84ff;
+    --green: #30d158;
+    --orange: #ff9f0a;
+    --rose: #ff375f;
+    --purple: #8e5cf6;
+    --yellow: #ffd60a;
+    --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0d162a;
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+    touch-action: none;
+  }
+
+  /* Blurred Home Screen Wallpaper Layer (mirrors iOS Control Center depth) */
+  .wallpaper {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 18% 18%, rgba(56,120,235,0.88) 0%, rgba(28,55,112,0.0) 52%),
+      radial-gradient(circle at 82% 20%, rgba(164,120,86,0.78) 0%, rgba(80,45,35,0.0) 48%),
+      radial-gradient(circle at 22% 52%, rgba(212,155,70,0.72) 0%, rgba(90,60,20,0.0) 46%),
+      radial-gradient(circle at 75% 48%, rgba(46,98,210,0.72) 0%, rgba(20,35,88,0.0) 52%),
+      radial-gradient(circle at 50% 78%, rgba(168,78,128,0.68) 0%, rgba(40,20,60,0.0) 50%),
+      radial-gradient(circle at 28% 92%, rgba(46,196,118,0.65) 0%, rgba(16,60,40,0.0) 40%),
+      linear-gradient(175deg, #162447 0%, #242138 48%, #101626 100%);
+  }
+
+  .wallpaper::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 18% 88%, rgba(52,199,89,0.34), transparent 22%),
+      radial-gradient(circle at 42% 88%, rgba(10,132,255,0.34), transparent 22%),
+      radial-gradient(circle at 64% 88%, rgba(52,199,89,0.30), transparent 20%),
+      radial-gradient(circle at 84% 88%, rgba(255,55,95,0.32), transparent 22%),
+      rgba(10, 14, 24, 0.34);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+  }
+
+  .wp-blur-dock {
+    position: fixed;
+    left: 18px;
+    right: 18px;
+    bottom: 18px;
+    height: 78px;
+    border-radius: 30px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    z-index: 1;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 14px;
+    filter: blur(7px);
+    opacity: 0.45;
+  }
+
+  .wp-dock-icon {
+    width: 50px;
+    height: 50px;
+    border-radius: 13px;
+  }
+
+  /* Overlays */
+  #brightness-overlay {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    opacity: 0.18;
+    pointer-events: none;
+    z-index: 900;
+    transition: opacity 0.08s linear;
+  }
+
+  #torch-overlay {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2;
+    opacity: 0;
+    background: radial-gradient(circle at 50% 0%, rgba(255,250,220,0.45), rgba(255,255,255,0.08) 42%, transparent 72%);
+    transition: opacity 0.25s ease;
+  }
+
+  #torch-overlay.on {
+    opacity: 1;
+  }
+
+  #camera-flash {
+    position: fixed;
+    inset: 0;
+    background: #fff;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 999;
+    transition: opacity 0.18s ease;
+  }
+
+  /* Main App Shell */
+  .app {
+    position: relative;
+    z-index: 10;
+    width: 100%;
+    height: 100%;
+    max-width: 460px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    padding-top: max(env(safe-area-inset-top, 28px), 28px);
+    padding-bottom: max(env(safe-area-inset-bottom, 16px), 16px);
+  }
+
+  /* Top Chrome */
+  .top-bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px var(--pad-x) 0;
+    height: 44px;
+    flex-shrink: 0;
+    z-index: 30;
+  }
+
+  .top-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.28);
+    background: rgba(255,255,255,0.16);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    box-shadow: inset 0 1px 1px rgba(255,255,255,0.35), 0 4px 12px rgba(0,0,0,0.25);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.16s var(--spring), background 0.2s ease;
+  }
+
+  .top-btn:active {
+    transform: scale(0.88);
+  }
+
+  .top-btn.editing {
+    width: auto;
+    padding: 0 14px;
+    border-radius: 18px;
+    background: var(--blue);
+    border-color: rgba(255,255,255,0.45);
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .dynamic-island {
+    position: absolute;
+    left: 50%;
+    top: 4px;
+    transform: translateX(-50%);
+    min-width: 112px;
+    max-width: calc(100% - 120px);
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 20px;
+    background: #06070a;
+    border: 1px solid rgba(255,255,255,0.10);
+    box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: all 0.28s var(--spring);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .dynamic-island.expanded {
+    min-width: 196px;
+    height: 36px;
+    padding: 0 16px;
+    border-color: rgba(255,255,255,0.22);
+  }
+
+  .island-text {
+    font-size: 12px;
+    font-weight: 600;
+    color: #f8fafc;
+    letter-spacing: 0.1px;
+    opacity: 0;
+    max-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: all 0.24s var(--spring);
+  }
+
+  .dynamic-island.expanded .island-text {
+    opacity: 1;
+    max-width: 170px;
+  }
+
+  .island-eq {
+    display: none;
+    align-items: flex-end;
+    gap: 2px;
+    height: 12px;
+    flex-shrink: 0;
+  }
+
+  .island-eq.playing {
+    display: flex;
+  }
+
+  .island-eq span {
+    width: 2.5px;
+    background: linear-gradient(to top, #38bdf8, #a78bfa);
+    border-radius: 2px;
+    animation: eqBar 0.7s ease-in-out infinite alternate;
+  }
+  .island-eq span:nth-child(2) { animation-delay: 0.18s; }
+  .island-eq span:nth-child(3) { animation-delay: 0.36s; }
+  .island-eq span:nth-child(4) { animation-delay: 0.12s; }
+
+  @keyframes eqBar {
+    from { height: 3px; }
+    to { height: 12px; }
+  }
+
+  /* Status Row */
+  .status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 26px 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.95);
+    flex-shrink: 0;
+  }
+
+  .status-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .status-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .battery-shell {
+    position: relative;
+    width: 25px;
+    height: 12px;
+    border-radius: 3.5px;
+    border: 1.5px solid rgba(255,255,255,0.62);
+    padding: 1.5px;
+    display: flex;
+    align-items: center;
+  }
+
+  .battery-shell::after {
+    content: "";
+    position: absolute;
+    right: -3.5px;
+    top: 2.5px;
+    width: 2px;
+    height: 4px;
+    border-radius: 0 2px 2px 0;
+    background: rgba(255,255,255,0.62);
+  }
+
+  .battery-fill {
+    height: 100%;
+    width: 100%;
+    border-radius: 1.5px;
+    background: #fff;
+    transition: width 0.3s ease, background 0.3s ease;
+  }
+
+  .battery-fill.low {
+    background: #ff453a;
+  }
+
+  /* Vertical Pager */
+  .pager-viewport {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    width: 100%;
+  }
+
+  .pager-track {
+    width: 100%;
+    height: 100%;
+    transition: transform 0.38s var(--spring);
+    will-change: transform;
+  }
+
+  .page {
+    width: 100%;
+    height: 100%;
+    padding: 6px 38px 72px var(--pad-x);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .page::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Right Jump Rail */
+  .jump-rail {
+    position: fixed;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 10px 4px;
+  }
+
+  .rail-btn {
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba(255,255,255,0.42);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.2s var(--spring);
+  }
+
+  .rail-btn.active {
+    color: #fff;
+    transform: scale(1.18);
+    text-shadow: 0 0 10px rgba(255,255,255,0.65);
+  }
+
+  /* Liquid Glass Card Base */
+  .glass {
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(22px) saturate(155%);
+    backdrop-filter: blur(22px) saturate(155%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+  }
+
+  .cc-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--gap);
+  }
+
+  /* Page 0 Top 2x2 Connectivity & Media */
+  .big-card {
+    grid-column: span 2;
+    aspect-ratio: 1 / 1;
+    border-radius: 26px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .conn-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    gap: 10px;
+    width: 100%;
+    height: 100%;
+  }
+
+  .conn-btn {
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.20);
+    background: rgba(255,255,255,0.16);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.14s var(--spring), background 0.22s ease, box-shadow 0.22s ease;
+    aspect-ratio: 1 / 1;
+    width: 100%;
+    height: 100%;
+  }
+
+  .conn-btn:active {
+    transform: scale(0.90);
+  }
+
+  .conn-btn.active-blue {
+    background: var(--blue);
+    border-color: rgba(125,205,255,0.65);
+    box-shadow: 0 0 18px rgba(10,132,255,0.52), inset 0 1px 1px rgba(255,255,255,0.45);
+  }
+
+  .conn-btn.active-orange {
+    background: var(--orange);
+    border-color: rgba(255,214,140,0.65);
+    box-shadow: 0 0 18px rgba(255,159,10,0.52);
+  }
+
+  .conn-btn.active-green {
+    background: var(--green);
+    border-color: rgba(145,255,175,0.65);
+    box-shadow: 0 0 18px rgba(48,209,88,0.45);
+  }
+
+  .mini-cluster {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    gap: 4px;
+    padding: 4px;
+    border-radius: 50%;
+    background: rgba(0,0,0,0.16);
+    border: 1px solid rgba(255,255,255,0.16);
+    cursor: pointer;
+    transition: transform 0.14s var(--spring);
+    aspect-ratio: 1 / 1;
+    width: 100%;
+    height: 100%;
+  }
+
+  .mini-cluster:active {
+    transform: scale(0.90);
+  }
+
+  .mini-dot {
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255,255,255,0.16);
+    color: rgba(255,255,255,0.85);
+  }
+
+  .mini-dot.green { background: var(--green); color: #fff; }
+  .mini-dot.blue { background: var(--blue); color: #fff; }
+  .mini-dot.purple { background: var(--purple); color: #fff; }
+
+  /* Now Playing Card */
+  .media-card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+
+  .album-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(255,255,255,0.22), rgba(255,255,255,0.06));
+    border: 1px solid rgba(255,255,255,0.22);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    transition: all 0.3s ease;
+  }
+
+  .album-thumb.playing {
+    background: linear-gradient(135deg, #38bdf8, #8b5cf6, #ec4899);
+    box-shadow: 0 6px 16px rgba(139,92,246,0.45);
+  }
+
+  .airplay-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.14);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.14s var(--spring);
+  }
+
+  .airplay-btn:active {
+    transform: scale(0.88);
+  }
+
+  .media-meta {
+    margin: 4px 0;
+    cursor: pointer;
+  }
+
+  .media-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .media-artist {
+    font-size: 11px;
+    color: rgba(255,255,255,0.68);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-height: 14px;
+  }
+
+  .media-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px;
+  }
+
+  .m-btn {
+    background: transparent;
+    border: 0;
+    color: #fff;
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    border-radius: 50%;
+    transition: transform 0.14s var(--spring), background 0.15s ease;
+  }
+
+  .m-btn:active {
+    transform: scale(0.82);
+    background: rgba(255,255,255,0.16);
+  }
+
+  /* Middle Section */
+  .middle-grid {
+    margin-top: var(--gap);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: 64px 64px;
+    gap: var(--gap);
+  }
+
+  .circle-tile {
+    width: 100%;
+    height: 100%;
+    min-height: 64px;
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    background: linear-gradient(145deg, rgba(255,255,255,0.20), rgba(255,255,255,0.06));
+    border: 1px solid rgba(255,255,255,0.28);
+    box-shadow: inset 0 1px 1px rgba(255,255,255,0.38), 0 8px 20px rgba(0,0,0,0.22);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    transition: transform 0.14s var(--spring), background 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+  }
+
+  .circle-tile:active {
+    transform: scale(0.90);
+  }
+
+  .circle-tile.glow-green {
+    background: radial-gradient(circle at 30% 25%, rgba(64,225,112,0.52), rgba(18,125,52,0.48));
+    border-color: rgba(110,255,152,0.58);
+    box-shadow: inset 0 1px 2px rgba(255,255,255,0.5), 0 0 20px rgba(48,209,88,0.36);
+  }
+
+  .circle-tile.glow-blue {
+    background: radial-gradient(circle at 30% 25%, rgba(56,162,255,0.68), rgba(10,104,225,0.58));
+    border-color: rgba(125,211,252,0.62);
+    box-shadow: inset 0 1px 2px rgba(255,255,255,0.5), 0 0 20px rgba(10,132,255,0.42);
+  }
+
+  .circle-tile.glow-rose {
+    background: radial-gradient(circle at 30% 25%, rgba(255,105,135,0.48), rgba(175,45,75,0.42));
+    border-color: rgba(255,148,170,0.48);
+    box-shadow: inset 0 1px 2px rgba(255,255,255,0.45), 0 0 18px rgba(255,55,95,0.28);
+  }
+
+  .circle-tile.glow-rose-bright {
+    background: radial-gradient(circle at 30% 25%, rgba(255,255,255,0.92), rgba(255,190,205,0.85));
+    color: #ff2d55;
+    border-color: rgba(255,255,255,0.95);
+    box-shadow: 0 0 28px rgba(255,255,255,0.68);
+  }
+
+  .circle-tile.glow-purple {
+    background: radial-gradient(circle at 30% 25%, rgba(167,139,250,0.62), rgba(91,33,182,0.55));
+    border-color: rgba(196,181,253,0.6);
+    box-shadow: inset 0 1px 2px rgba(255,255,255,0.45), 0 0 20px rgba(139,92,246,0.40);
+  }
+
+  .circle-tile.glow-red {
+    background: radial-gradient(circle at 30% 25%, rgba(255,90,95,0.68), rgba(180,30,45,0.55));
+    border-color: rgba(255,150,150,0.6);
+    box-shadow: 0 0 18px rgba(255,69,58,0.42);
+  }
+
+  .circle-tile.glow-yellow {
+    background: radial-gradient(circle at 30% 25%, rgba(255,214,10,0.68), rgba(180,120,0,0.52));
+    border-color: rgba(255,236,128,0.65);
+    box-shadow: 0 0 18px rgba(255,214,10,0.38);
+  }
+
+  /* Focus Pill */
+  .focus-pill {
+    grid-column: span 2;
+    border-radius: 34px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    transition: transform 0.14s var(--spring), background 0.25s ease, box-shadow 0.25s ease;
+    height: 64px;
+  }
+
+  .focus-pill:active {
+    transform: scale(0.95);
+  }
+
+  .focus-pill.active {
+    background: linear-gradient(145deg, rgba(255,255,255,0.88), rgba(226,218,255,0.78));
+    color: #2e1065;
+    border-color: rgba(255,255,255,0.92);
+    box-shadow: 0 0 22px rgba(167,139,250,0.45);
+  }
+
+  .focus-cluster {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+  }
+
+  .focus-mini {
+    position: absolute;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.35);
+  }
+
+  .focus-mini.m1 { width: 20px; height: 20px; top: 0; left: 2px; background: #5e5ce6; }
+  .focus-mini.m2 { width: 15px; height: 15px; top: 9px; right: 0; background: #38bdf8; }
+  .focus-mini.m3 { width: 14px; height: 14px; bottom: 0; left: 8px; background: #2563eb; }
+
+  .focus-label-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .focus-label {
+    font-size: 13.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Vertical Sliders */
+  .v-slider {
+    grid-row: span 2;
+    position: relative;
+    border-radius: 30px;
+    overflow: hidden;
+    background: linear-gradient(180deg, rgba(255,255,255,0.16), rgba(30,36,52,0.48));
+    border: 1px solid rgba(255,255,255,0.28);
+    box-shadow: inset 0 1px 1px rgba(255,255,255,0.36), 0 10px 24px rgba(0,0,0,0.25);
+    cursor: pointer;
+    touch-action: none;
+  }
+
+  .v-slider-fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 75%;
+    background: rgba(255,255,255,0.92);
+    border-radius: 0 0 28px 28px;
+    transition: height 0.04s linear;
+  }
+
+  .v-slider-icon {
+    position: absolute;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    z-index: 2;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Utility bottom grid */
+  .util-grid {
+    margin-top: var(--gap);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--gap);
+  }
+
+  .empty-slot {
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    border: 1.5px dashed rgba(255,255,255,0.35);
+    background: rgba(255,255,255,0.06);
+    color: rgba(255,255,255,0.75);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    font-size: 9px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .editing-mode .empty-slot {
+    display: flex;
+  }
+
+  .empty-slot.filled {
+    display: flex;
+    border-style: solid;
+    border-color: rgba(255,255,255,0.28);
+    background: linear-gradient(145deg, rgba(255,255,255,0.20), rgba(255,255,255,0.06));
+  }
+
+  .editing-mode .wiggle {
+    animation: wiggle 0.28s ease-in-out infinite alternate;
+  }
+
+  @keyframes wiggle {
+    from { transform: rotate(-1.6deg) scale(0.97); }
+    to { transform: rotate(1.6deg) scale(0.97); }
+  }
+
+  /* Page 1: Media Expanded */
+  .p1-card {
+    border-radius: 28px;
+    padding: 20px;
+    margin-bottom: 14px;
+  }
+
+  .p1-hero {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+
+  .p1-art {
+    width: 68px;
+    height: 68px;
+    border-radius: 18px;
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 20px rgba(14,165,233,0.35);
+    flex-shrink: 0;
+  }
+
+  .p1-art.playing {
+    background: linear-gradient(135deg, #38bdf8, #8b5cf6, #f43f5e);
+    animation: pulseArt 2.6s ease-in-out infinite alternate;
+  }
+
+  @keyframes pulseArt {
+    from { transform: scale(1); }
+    to { transform: scale(1.04); }
+  }
+
+  .p1-title { font-size: 18px; font-weight: 700; }
+  .p1-artist { font-size: 13px; color: rgba(255,255,255,0.72); margin-top: 2px; }
+
+  .progress-track {
+    width: 100%;
+    height: 8px;
+    border-radius: 6px;
+    background: rgba(255,255,255,0.2);
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 6px;
+    background: #fff;
+  }
+
+  .progress-times {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: rgba(255,255,255,0.72);
+    margin-top: 6px;
+  }
+
+  .p1-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    margin-top: 14px;
+  }
+
+  .h-slider {
+    position: relative;
+    width: 100%;
+    height: 38px;
+    border-radius: 19px;
+    background: rgba(255,255,255,0.16);
+    border: 1px solid rgba(255,255,255,0.22);
+    overflow: hidden;
+    margin-top: 12px;
+    touch-action: none;
+    cursor: pointer;
+  }
+
+  .h-slider-fill {
+    height: 100%;
+    width: 65%;
+    background: rgba(255,255,255,0.92);
+    border-radius: 18px;
+  }
+
+  .output-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .output-pill {
+    flex: 1;
+    padding: 10px 6px;
+    border-radius: 14px;
+    border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.10);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+  }
+
+  .output-pill.active {
+    background: var(--blue);
+    border-color: rgba(255,255,255,0.5);
+  }
+
+  .track-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .track-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    border-radius: 16px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    cursor: pointer;
+    font-size: 13px;
+  }
+
+  .track-item.active {
+    background: rgba(10,132,255,0.28);
+    border-color: rgba(125,211,252,0.55);
+  }
+
+  /* Page 2: Connectivity List */
+  .conn-list-card {
+    border-radius: 28px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .conn-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 18px;
+    background: rgba(255,255,255,0.06);
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.14s var(--spring);
+  }
+
+  .conn-row:active {
+    transform: scale(0.97);
+    background: rgba(255,255,255,0.14);
+  }
+
+  .conn-row-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255,255,255,0.16);
+    color: #fff;
+    flex-shrink: 0;
+  }
+
+  .conn-row-icon.blue { background: var(--blue); }
+  .conn-row-icon.green { background: var(--green); }
+  .conn-row-icon.orange { background: var(--orange); }
+  .conn-row-icon.purple { background: var(--purple); }
+
+  .conn-row-text { flex: 1; min-width: 0; }
+  .conn-row-title { font-size: 14px; font-weight: 700; }
+  .conn-row-sub { font-size: 11.5px; color: rgba(255,255,255,0.68); margin-top: 1px; }
+
+  .p2-actions {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  .p2-action-btn {
+    border-radius: 18px;
+    border: 1px solid rgba(255,255,255,0.24);
+    background: rgba(255,255,255,0.12);
+    color: #fff;
+    padding: 12px 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  /* Bottom Home Bar */
+  .home-indicator {
+    position: fixed;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 118px;
+    height: 4.5px;
+    border-radius: 3px;
+    background: rgba(255,255,255,0.52);
+    z-index: 25;
+    pointer-events: none;
+  }
+
+  /* Modals */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    background: rgba(6, 10, 20, 0.72);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+  }
+
+  .modal-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .modal-sheet {
+    width: 100%;
+    max-width: 340px;
+    border-radius: 30px;
+    padding: 22px;
+    transform: scale(0.92) translateY(14px);
+    transition: transform 0.26s var(--spring);
+    max-height: 86vh;
+    overflow-y: auto;
+  }
+
+  .modal-backdrop.open .modal-sheet {
+    transform: scale(1) translateY(0);
+  }
+
+  .modal-title {
+    font-size: 18px;
+    font-weight: 700;
+    margin-bottom: 14px;
+    text-align: center;
+  }
+
+  .modal-btn {
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: 16px;
+    border: 1px solid rgba(255,255,255,0.22);
+    background: rgba(255,255,255,0.14);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 8px;
+  }
+
+  .modal-btn.primary {
+    background: var(--blue);
+    border-color: rgba(255,255,255,0.4);
+  }
+
+  .modal-btn.danger {
+    background: rgba(255,69,58,0.85);
+  }
+
+  /* Focus Modal Options */
+  .focus-opt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: rgba(255,255,255,0.10);
+    border: 1px solid rgba(255,255,255,0.14);
+    margin-bottom: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .focus-opt.selected {
+    background: rgba(142,92,246,0.45);
+    border-color: rgba(196,181,253,0.75);
+  }
+
+  /* Timer */
+  .timer-display {
+    font-size: 46px;
+    font-weight: 700;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    margin: 10px 0 16px;
+  }
+
+  .preset-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .timer-preset {
+    padding: 9px 0;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.12);
+    color: #fff;
+    font-weight: 600;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+
+  /* Calculator */
+  .calc-screen {
+    text-align: right;
+    padding: 8px 6px 14px;
+    border-bottom: 1px solid rgba(255,255,255,0.14);
+    margin-bottom: 12px;
+  }
+
+  .calc-expr {
+    font-size: 13px;
+    color: rgba(255,255,255,0.62);
+    min-height: 18px;
+  }
+
+  .calc-display {
+    font-size: 38px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .calc-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+
+  .calc-btn {
+    height: 52px;
+    border-radius: 26px;
+    border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.14);
+    color: #fff;
+    font-size: 20px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .calc-btn.op { background: var(--orange); border-color: rgba(255,220,150,0.45); }
+  .calc-btn.fn { background: rgba(255,255,255,0.28); color: #111827; }
+  .calc-btn.wide { grid-column: span 2; }
+  .calc-btn:active { transform: scale(0.92); }
+
+  /* Camera & QR */
+  .viewfinder {
+    position: relative;
+    width: 100%;
+    height: 240px;
+    border-radius: 22px;
+    overflow: hidden;
+    background: linear-gradient(145deg, #111827, #1e293b);
+    border: 1px solid rgba(255,255,255,0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 12px;
+  }
+
+  .viewfinder video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform-origin: center;
+    transition: transform 0.2s ease;
+  }
+
+  .cam-grid-lines {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: none;
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,0.28) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,0.28) 1px, transparent 1px);
+    background-size: 33.33% 33.33%;
+  }
+
+  .cam-grid-lines.show { display: block; }
+
+  .cam-fallback {
+    text-align: center;
+    color: rgba(255,255,255,0.72);
+    font-size: 12.5px;
+    padding: 16px;
+  }
+
+  .zoom-row {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .zoom-pill {
+    padding: 6px 12px;
+    border-radius: 16px;
+    border: 1px solid rgba(255,255,255,0.22);
+    background: rgba(255,255,255,0.12);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .zoom-pill.active {
+    background: rgba(255,214,10,0.92);
+    color: #111827;
+  }
+
+  .shutter-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    margin: 8px 0;
+  }
+
+  .shutter-btn {
+    width: 62px;
+    height: 62px;
+    border-radius: 50%;
+    border: 3px solid #fff;
+    background: rgba(255,255,255,0.22);
+    padding: 4px;
+    cursor: pointer;
+  }
+
+  .shutter-btn::after {
+    content: "";
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  .qr-frame {
+    position: absolute;
+    width: 152px;
+    height: 152px;
+    border: 2.5px solid rgba(255,55,95,0.92);
+    border-radius: 20px;
+    box-shadow: 0 0 22px rgba(255,55,95,0.45);
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .qr-laser {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2.5px;
+    background: linear-gradient(90deg, transparent, #ff375f, #fff, #ff375f, transparent);
+    box-shadow: 0 0 12px #ff375f;
+    animation: laserMove 1.8s ease-in-out infinite alternate;
+  }
+
+  @keyframes laserMove {
+    from { top: 8px; }
+    to { top: 140px; }
+  }
+
+  /* Power Slide */
+  .power-track {
+    position: relative;
+    height: 58px;
+    border-radius: 29px;
+    background: rgba(255,255,255,0.16);
+    border: 1px solid rgba(255,255,255,0.26);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 14px 0;
+    overflow: hidden;
+    touch-action: none;
+  }
+
+  .power-track-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.78);
+    padding-left: 34px;
+    pointer-events: none;
+  }
+
+  .power-thumb {
+    position: absolute;
+    left: 4px;
+    top: 4px;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: #fff;
+    color: #ef4444;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+    cursor: grab;
+  }
+
+  .page-subtitle {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    color: rgba(255,255,255,0.72);
+    text-transform: uppercase;
+    margin: 2px 4px 10px;
+  }
+</style>
+</head>
+<body>
+
+<div class="wallpaper"></div>
+<div class="wp-blur-dock">
+  <div class="wp-dock-icon" style="background:#34c759;"></div>
+  <div class="wp-dock-icon" style="background:#0a84ff;"></div>
+  <div class="wp-dock-icon" style="background:#30d158;"></div>
+  <div class="wp-dock-icon" style="background:#ff375f;"></div>
+</div>
+<div id="torch-overlay"></div>
+<div id="brightness-overlay"></div>
+<div id="camera-flash"></div>
+
+<div class="app" id="app-root">
+  <!-- Top Bar -->
+  <div class="top-bar">
+    <button class="top-btn" id="btn-edit" aria-label="Edit Controls">
+      <svg id="edit-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+        <path d="M12 5v14M5 12h14"/>
+      </svg>
+    </button>
+
+    <div class="dynamic-island" id="dynamic-island">
+      <div class="island-eq" id="island-eq">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <span class="island-text" id="island-text">Control Center</span>
+    </div>
+
+    <button class="top-btn" id="btn-power" aria-label="Power">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+        <path d="M12 3v9"/>
+        <path d="M6.8 6.8a8 8 0 1 0 10.4 0"/>
+      </svg>
+    </button>
+  </div>
+
+  <!-- Status Row -->
+  <div class="status-row">
+    <div class="status-left">
+      <svg id="status-wifi-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+        <path d="M2 8.8a16 16 0 0 1 20 0"/>
+        <path d="M5.5 12.6a11 11 0 0 1 13 0"/>
+        <path d="M9 16.4a6 6 0 0 1 6 0"/>
+        <circle cx="12" cy="19.5" r="1.2" fill="currentColor" stroke="none"/>
+      </svg>
+      <svg id="status-airplane-icon" style="display:none;" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+      </svg>
+    </div>
+    <div class="status-right">
+      <span id="battery-pct">100%</span>
+      <div class="battery-shell">
+        <div class="battery-fill" id="battery-fill"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vertical Pager -->
+  <div class="pager-viewport" id="pager-viewport">
+    <div class="pager-track" id="pager-track">
+
+      <!-- PAGE 0: FAVORITES (Matches iOS 27 Screenshot) -->
+      <section class="page" data-page-panel="0">
+        <div class="cc-grid">
+          <!-- Connectivity 2x2 -->
+          <div class="big-card glass">
+            <div class="conn-grid">
+              <button class="conn-btn" id="btn-airplane" aria-label="Mode Pesawat">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+                </svg>
+              </button>
+              <button class="conn-btn" id="btn-airdrop" aria-label="AirDrop">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M12 18a4 4 0 1 1 0-8 4 4 0 0 1 0 8z" opacity="0.0"/>
+                  <path d="M5.6 18.4a9 9 0 1 1 12.8 0"/>
+                  <path d="M8.5 15.5a5 5 0 1 1 7 0"/>
+                  <circle cx="12" cy="13" r="1.7" fill="currentColor" stroke="none"/>
+                </svg>
+              </button>
+              <button class="conn-btn active-blue" id="btn-wifi" aria-label="Wi-Fi">
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                  <path d="M2.5 8.8a15.5 15.5 0 0 1 19 0"/>
+                  <path d="M6 12.5a10.5 10.5 0 0 1 12 0"/>
+                  <path d="M9.5 16.2a5.5 5.5 0 0 1 5 0"/>
+                  <circle cx="12" cy="19.2" r="1.2" fill="currentColor" stroke="none"/>
+                </svg>
+              </button>
+              <button class="mini-cluster" id="btn-mini-conn" aria-label="Buka Konektivitas">
+                <span class="mini-dot green" id="mini-cell">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="2" y="16" width="3.5" height="6" rx="1"/>
+                    <rect x="7.5" y="12" width="3.5" height="10" rx="1"/>
+                    <rect x="13" y="8" width="3.5" height="14" rx="1"/>
+                    <rect x="18.5" y="4" width="3.5" height="18" rx="1"/>
+                  </svg>
+                </span>
+                <span class="mini-dot blue" id="mini-bt">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round">
+                    <path d="M7 7l10 10-5 5V2l5 5L7 17"/>
+                  </svg>
+                </span>
+                <span class="mini-dot" id="mini-hotspot">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                    <circle cx="9" cy="12" r="4"/>
+                    <circle cx="15" cy="12" r="4"/>
+                  </svg>
+                </span>
+                <span class="mini-dot" id="mini-vpn">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                    <circle cx="12" cy="12" r="8"/>
+                    <path d="M12 8v4l2.5 2"/>
+                  </svg>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Media Card 2x2 -->
+          <div class="big-card glass">
+            <div class="media-card-top">
+              <div class="album-thumb" id="np-art">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="2" stroke-linecap="round">
+                  <path d="M9 18V5l12-2v13"/>
+                  <circle cx="6" cy="18" r="3"/>
+                  <circle cx="18" cy="16" r="3"/>
+                </svg>
+              </div>
+              <button class="airplay-btn" id="btn-airplay" aria-label="Buka Media">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/>
+                  <polygon points="12 15 17 21 7 21 12 15"/>
+                </svg>
+              </button>
+            </div>
+
+            <div class="media-meta" id="np-meta">
+              <div class="media-title" id="np-title">Not Playing</div>
+              <div class="media-artist" id="np-artist"></div>
+            </div>
+
+            <div class="media-controls">
+              <button class="m-btn" id="btn-prev" aria-label="Previous">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M11 18V6l-8.5 6L11 18zm10 0V6l-8.5 6L21 18z"/>
+                </svg>
+              </button>
+              <button class="m-btn" id="btn-play" aria-label="Play or Pause">
+                <svg id="play-icon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="6 4 20 12 6 20 6 4"/>
+                </svg>
+              </button>
+              <button class="m-btn" id="btn-next" aria-label="Next">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M3 18V6l8.5 6L3 18zm10 0V6l8.5 6L13 18z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Middle Controls + Vertical Sliders -->
+        <div class="middle-grid">
+          <button class="circle-tile glow-green wiggle" id="btn-rotation" aria-label="Kunci Rotasi">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-3-6.7L21 8"/>
+              <path d="M21 3v5h-5"/>
+              <rect x="9" y="11" width="6" height="5" rx="1"/>
+              <path d="M10.5 11V9.5a1.5 1.5 0 0 1 3 0V11"/>
+            </svg>
+          </button>
+
+          <button class="circle-tile wiggle" id="btn-silent" aria-label="Mode Hening">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6v-5c0-3.1-1.64-5.64-4.5-6.32V4a2.5 2.5 0 0 0-5 0v.68C6.64 5.36 5 7.9 5 11v5l-2 2v1h18v-1l-2-2z"/>
+            </svg>
+          </button>
+
+          <!-- Brightness Vertical Slider -->
+          <div class="v-slider" id="slider-bright" aria-label="Kecerahan">
+            <div class="v-slider-fill" id="slider-bright-fill"></div>
+            <div class="v-slider-icon">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ffd60a" stroke-width="2.2" stroke-linecap="round">
+                <circle cx="12" cy="12" r="4.2" fill="#ffd60a"/>
+                <path d="M12 2v2.4M12 19.6V22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M2 12h2.4M19.6 12H22M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7"/>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Volume Vertical Slider -->
+          <div class="v-slider" id="slider-vol" aria-label="Volume">
+            <div class="v-slider-fill" id="slider-vol-fill"></div>
+            <div class="v-slider-icon" id="vol-icon-wrap"></div>
+          </div>
+
+          <!-- Focus Pill -->
+          <button class="focus-pill glass wiggle" id="btn-focus" aria-label="Focus Mode">
+            <div class="focus-cluster">
+              <span class="focus-mini m1">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+                </svg>
+              </span>
+              <span class="focus-mini m2">
+                <svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor">
+                  <circle cx="12" cy="12" r="7"/>
+                </svg>
+              </span>
+              <span class="focus-mini m3">
+                <svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor">
+                  <circle cx="12" cy="8" r="4"/>
+                  <path d="M4 20c0-4 3.5-6 8-6s8 2 8 6"/>
+                </svg>
+              </span>
+            </div>
+            <div class="focus-label-wrap">
+              <span class="focus-label" id="focus-label">Focus</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                <path d="M8 9l4-4 4 4M8 15l4 4 4-4"/>
+              </svg>
+            </div>
+          </button>
+        </div>
+
+        <!-- Bottom Utility Grid -->
+        <div class="util-grid">
+          <button class="circle-tile glow-rose wiggle" id="btn-flash" aria-label="Senter">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 2h8v3.5l-2 2.5v13a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V8L8 5.5V2zm3 9v3h2v-3h-2z"/>
+            </svg>
+          </button>
+
+          <button class="circle-tile wiggle" id="btn-timer" aria-label="Timer">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <circle cx="12" cy="13" r="8"/>
+              <path d="M12 9v4l2.5 2"/>
+              <path d="M9 2h6"/>
+            </svg>
+          </button>
+
+          <button class="circle-tile glow-rose wiggle" id="btn-calc" aria-label="Kalkulator">
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="4" y="2" width="16" height="20" rx="3" fill="rgba(255,255,255,0.92)" stroke="none"/>
+              <rect x="7" y="5" width="10" height="4" rx="1" fill="#e11d48" stroke="none"/>
+              <circle cx="8.5" cy="13" r="1.2" fill="#e11d48" stroke="none"/>
+              <circle cx="12" cy="13" r="1.2" fill="#e11d48" stroke="none"/>
+              <circle cx="15.5" cy="13" r="1.2" fill="#e11d48" stroke="none"/>
+              <circle cx="8.5" cy="17" r="1.2" fill="#e11d48" stroke="none"/>
+              <circle cx="12" cy="17" r="1.2" fill="#e11d48" stroke="none"/>
+              <circle cx="15.5" cy="17" r="1.2" fill="#e11d48" stroke="none"/>
+            </svg>
+          </button>
+
+          <button class="circle-tile glow-blue wiggle" id="btn-camera" aria-label="Kamera">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M9 4l-1.5 2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.5L15 4H9zm3 14a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-2.2a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6z"/>
+            </svg>
+          </button>
+
+          <button class="circle-tile glow-green wiggle" id="btn-mirror" aria-label="Pencerminan Layar">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+              <rect x="3" y="5" width="12" height="9" rx="2"/>
+              <rect x="9" y="10" width="12" height="9" rx="2" fill="rgba(255,255,255,0.22)"/>
+            </svg>
+          </button>
+
+          <button class="circle-tile glow-rose wiggle" id="btn-qr" aria-label="Pindai QR">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/>
+              <rect x="7" y="7" width="4" height="4" rx="0.6" fill="currentColor" stroke="none"/>
+              <rect x="13" y="7" width="4" height="4" rx="0.6" fill="currentColor" stroke="none"/>
+              <rect x="7" y="13" width="4" height="4" rx="0.6" fill="currentColor" stroke="none"/>
+              <rect x="13" y="13" width="2" height="2" fill="currentColor" stroke="none"/>
+              <rect x="15.5" y="15.5" width="2" height="2" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
+
+          <button class="empty-slot" id="slot-extra-1">+ Daya</button>
+          <button class="empty-slot" id="slot-extra-2">+ Kunci</button>
+        </div>
+      </section>
+
+      <!-- PAGE 1: MEDIA & AUDIO -->
+      <section class="page" data-page-panel="1">
+        <div class="page-subtitle">Media &amp; Audio</div>
+
+        <div class="p1-card glass">
+          <div class="p1-hero">
+            <div class="p1-art" id="p1-art">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+                <path d="M9 18V5l12-2v13"/>
+                <circle cx="6" cy="18" r="3"/>
+                <circle cx="18" cy="16" r="3"/>
+              </svg>
+            </div>
+            <div style="min-width:0;flex:1;">
+              <div class="p1-title" id="p1-title">Not Playing</div>
+              <div class="p1-artist" id="p1-artist">Ketuk Play untuk uji animasi media</div>
+            </div>
+          </div>
+
+          <div class="progress-track" id="p1-progress-track">
+            <div class="progress-fill" id="p1-progress-fill"></div>
+          </div>
+          <div class="progress-times">
+            <span id="p1-time-cur">0:00</span>
+            <span id="p1-time-tot">3:24</span>
+          </div>
+
+          <div class="p1-controls">
+            <button class="m-btn" id="p1-prev" aria-label="Previous">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M11 18V6l-8.5 6L11 18zm10 0V6l-8.5 6L21 18z"/>
+              </svg>
+            </button>
+            <button class="m-btn" id="p1-play" aria-label="Play" style="width:52px;height:52px;background:rgba(255,255,255,0.18);">
+              <svg id="p1-play-icon" width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="6 4 20 12 6 20 6 4"/>
+              </svg>
+            </button>
+            <button class="m-btn" id="p1-next" aria-label="Next">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M3 18V6l8.5 6L3 18zm10 0V6l8.5 6L13 18z"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="h-slider" id="p1-vol-slider">
+            <div class="h-slider-fill" id="p1-vol-fill"></div>
+          </div>
+
+          <div class="output-row">
+            <button class="output-pill active" data-out="Speaker HP">Speaker</button>
+            <button class="output-pill" data-out="TWS / BT">Bluetooth</button>
+            <button class="output-pill" data-out="Cast TV">Cast TV</button>
+          </div>
+        </div>
+
+        <div class="p1-card glass">
+          <div class="page-subtitle" style="margin:0 0 10px 0;">Daftar Uji Pemutaran</div>
+          <div class="track-list" id="track-list">
+            <div class="track-item active" data-track="0">
+              <span><strong>Liquid Horizon</strong><br><small style="opacity:.7">Yuda Audio Lab</small></span>
+              <span>3:24</span>
+            </div>
+            <div class="track-item" data-track="1">
+              <span><strong>Midnight Glass</strong><br><small style="opacity:.7">MIUI Ambient</small></span>
+              <span>2:58</span>
+            </div>
+            <div class="track-item" data-track="2">
+              <span><strong>Kivotos Rain</strong><br><small style="opacity:.7">Synth Demo</small></span>
+              <span>4:06</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE 2: CONNECTIVITY -->
+      <section class="page" data-page-panel="2">
+        <div class="page-subtitle">Konektivitas</div>
+
+        <div class="conn-list-card glass">
+          <div class="conn-row" id="conn-airplane">
+            <div class="conn-row-icon" id="cr-icon-air">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+              </svg>
+            </div>
+            <div class="conn-row-text">
+              <div class="conn-row-title">Mode Pesawat</div>
+              <div class="conn-row-sub" id="conn-air-sub">Mati</div>
+            </div>
+          </div>
+
+          <div class="conn-row" id="conn-cellular">
+            <div class="conn-row-icon green" id="cr-icon-cell">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="2" y="16" width="3.5" height="6" rx="1"/>
+                <rect x="7.5" y="12" width="3.5" height="10" rx="1"/>
+                <rect x="13" y="8" width="3.5" height="14" rx="1"/>
+                <rect x="18.5" y="4" width="3.5" height="18" rx="1"/>
+              </svg>
+            </div>
+            <div class="conn-row-text">
+              <div class="conn-row-title">Data Seluler</div>
+              <div class="conn-row-sub" id="conn-cell-sub">Aktif (Panel MIUI)</div>
+            </div>
+          </div>
+
+          <div class="conn-row" id="conn-wifi">
+            <div class="conn-row-icon blue" id="cr-icon-wifi">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+                <path d="M2.5 8.8a15.5 15.5 0 0 1 19 0"/>
+                <path d="M6 12.5a10.5 10.5 0 0 1 12 0"/>
+                <path d="M9.5 16.2a5.5 5.5 0 0 1 5 0"/>
+                <circle cx="12" cy="19.2" r="1.2" fill="currentColor" stroke="none"/>
+              </svg>
+            </div>
+            <div class="conn-row-text">
+              <div class="conn-row-title">Wi-Fi</div>
+              <div class="conn-row-sub" id="conn-wifi-sub">Aktif (Ketuk untuk Panel Wi-Fi)</div>
+            </div>
+          </div>
+
+          <div class="conn-row" id="conn-bluetooth">
+            <div class="conn-row-icon blue" id="cr-icon-bt">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round">
+                <path d="M7 7l10 10-5 5V2l5 5L7 17"/>
+              </svg>
+            </div>
+            <div class="conn-row-text">
+              <div class="conn-row-title">Bluetooth</div>
+              <div class="conn-row-sub" id="conn-bt-sub">Aktif</div>
+            </div>
+          </div>
+
+          <div class="conn-row" id="conn-airdrop">
+            <div class="conn-row-icon" id="cr-icon-ad">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                <path d="M5.6 18.4a9 9 0 1 1 12.8 0"/>
+                <path d="M8.5 15.5a5 5 0 1 1 7 0"/>
+                <circle cx="12" cy="13" r="1.7" fill="currentColor" stroke="none"/>
+              </svg>
+            </div>
+            <div class="conn-row-text">
+              <div class="conn-row-title">AirDrop</div>
+              <div class="conn-row-sub" id="conn-airdrop-sub">Hanya Kontak</div>
+            </div>
+          </div>
+
+          <div class="conn-row" id="conn-hotspot">
+            <div class="conn-row-icon" id="cr-icon-hs">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <circle cx="9" cy="12" r="4"/>
+                <circle cx="15" cy="12" r="4"/>
+              </svg>
+            </div>
+            <div class="conn-row-text">
+              <div class="conn-row-title">Hotspot Pribadi</div>
+              <div class="conn-row-sub" id="conn-hs-sub">Mati</div>
+            </div>
+          </div>
+
+          <div class="conn-row" id="conn-vpn">
+            <div class="conn-row-icon" id="cr-icon-vpn">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <circle cx="12" cy="12" r="8"/>
+                <path d="M12 8v4l2.5 2"/>
+              </svg>
+            </div>
+            <div class="conn-row-text">
+              <div class="conn-row-title">VPN</div>
+              <div class="conn-row-sub" id="conn-vpn-sub">Tidak Terhubung</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="p2-actions">
+          <button class="p2-action-btn" id="p2-btn-lock">Kunci Layar</button>
+          <button class="p2-action-btn" id="p2-btn-settings">Setelan &amp; Izin</button>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <!-- Right-Edge Jump Rail -->
+  <nav class="jump-rail" id="jump-rail" aria-label="Pindah grup kontrol">
+    <button class="rail-btn active" data-page="0" aria-label="Favorit">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 21s-7-4.5-9.2-9C1.1 8.5 3.3 5 7 5c2.1 0 3.7 1.1 5 2.8C13.3 6.1 14.9 5 17 5c3.7 0 5.9 3.5 4.2 7-2.2 4.5-9.2 9-9.2 9z"/>
+      </svg>
+    </button>
+    <button class="rail-btn" data-page="1" aria-label="Media">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/>
+      </svg>
+    </button>
+    <button class="rail-btn" data-page="2" aria-label="Konektivitas">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <path d="M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7"/>
+        <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+      </svg>
+    </button>
+  </nav>
+
+  <div class="home-indicator"></div>
+</div>
+
+<!-- MODAL: FOCUS -->
+<div class="modal-backdrop" id="modal-focus">
+  <div class="modal-sheet glass">
+    <div class="modal-title">Mode Focus</div>
+    <div class="focus-opt" data-focus="off"><span>Nonaktif</span><span>Normal</span></div>
+    <div class="focus-opt" data-focus="dnd"><span>Jangan Ganggu</span><span>DND</span></div>
+    <div class="focus-opt" data-focus="sleep"><span>Tidur</span><span>Sleep</span></div>
+    <div class="focus-opt" data-focus="work"><span>Kerja</span><span>Work</span></div>
+    <div class="focus-opt" data-focus="personal"><span>Pribadi</span><span>Personal</span></div>
+    <button class="modal-btn" data-close-modal="modal-focus">Tutup</button>
+  </div>
+</div>
+
+<!-- MODAL: TIMER -->
+<div class="modal-backdrop" id="modal-timer">
+  <div class="modal-sheet glass">
+    <div class="modal-title">Timer</div>
+    <div class="timer-display" id="timer-display">05:00</div>
+    <div class="preset-row">
+      <button class="timer-preset" data-sec="60">1 mnt</button>
+      <button class="timer-preset" data-sec="180">3 mnt</button>
+      <button class="timer-preset" data-sec="300">5 mnt</button>
+      <button class="timer-preset" data-sec="600">10 mnt</button>
+    </div>
+    <button class="modal-btn primary" id="timer-toggle">Mulai</button>
+    <button class="modal-btn" id="timer-reset">Reset</button>
+    <button class="modal-btn" id="timer-native">Buka Timer Bawaan</button>
+    <button class="modal-btn" data-close-modal="modal-timer">Tutup</button>
+  </div>
+</div>
+
+<!-- MODAL: CALCULATOR -->
+<div class="modal-backdrop" id="modal-calc">
+  <div class="modal-sheet glass">
+    <div class="calc-screen">
+      <div class="calc-expr" id="calc-expr"></div>
+      <div class="calc-display" id="calc-display">0</div>
+    </div>
+    <div class="calc-grid">
+      <button class="calc-btn fn" data-calc="AC">AC</button>
+      <button class="calc-btn fn" data-calc="neg">+/-</button>
+      <button class="calc-btn fn" data-calc="%">%</button>
+      <button class="calc-btn op" data-calc="/">÷</button>
+
+      <button class="calc-btn" data-calc="7">7</button>
+      <button class="calc-btn" data-calc="8">8</button>
+      <button class="calc-btn" data-calc="9">9</button>
+      <button class="calc-btn op" data-calc="*">×</button>
+
+      <button class="calc-btn" data-calc="4">4</button>
+      <button class="calc-btn" data-calc="5">5</button>
+      <button class="calc-btn" data-calc="6">6</button>
+      <button class="calc-btn op" data-calc="-">−</button>
+
+      <button class="calc-btn" data-calc="1">1</button>
+      <button class="calc-btn" data-calc="2">2</button>
+      <button class="calc-btn" data-calc="3">3</button>
+      <button class="calc-btn op" data-calc="+">+</button>
+
+      <button class="calc-btn wide" data-calc="0">0</button>
+      <button class="calc-btn" data-calc=".">.</button>
+      <button class="calc-btn op" data-calc="=">=</button>
+    </div>
+    <button class="modal-btn" id="calc-native">Buka Kalkulator Bawaan</button>
+    <button class="modal-btn" data-close-modal="modal-calc">Tutup</button>
+  </div>
+</div>
+
+<!-- MODAL: CAMERA -->
+<div class="modal-backdrop" id="modal-camera">
+  <div class="modal-sheet glass">
+    <div class="modal-title">Kamera</div>
+    <div class="viewfinder">
+      <video id="cam-video" autoplay playsinline muted style="display:none;"></video>
+      <div class="cam-fallback" id="cam-fallback">
+        Pratinjau kamera siap.<br>Izinkan akses Kamera MIUI atau gunakan tombol Kamera Bawaan di bawah.
+      </div>
+      <div class="cam-grid-lines" id="cam-grid"></div>
+    </div>
+    <div class="zoom-row">
+      <button class="zoom-pill" data-zoom="0.5">0.5x</button>
+      <button class="zoom-pill active" data-zoom="1">1x</button>
+      <button class="zoom-pill" data-zoom="2">2x</button>
+    </div>
+    <div class="shutter-row">
+      <button class="zoom-pill" id="cam-grid-btn">Grid</button>
+      <button class="shutter-btn" id="cam-shutter" aria-label="Ambil Foto"></button>
+      <button class="zoom-pill" id="cam-native">Asli</button>
+    </div>
+    <button class="modal-btn" data-close-modal="modal-camera">Tutup</button>
+  </div>
+</div>
+
+<!-- MODAL: QR SCANNER -->
+<div class="modal-backdrop" id="modal-qr">
+  <div class="modal-sheet glass">
+    <div class="modal-title">Pindai Kode QR</div>
+    <div class="viewfinder">
+      <video id="qr-video" autoplay playsinline muted style="display:none;"></video>
+      <div class="cam-fallback" id="qr-fallback">Arahkan kamera ke kode QR</div>
+      <div class="qr-frame"><div class="qr-laser"></div></div>
+    </div>
+    <div id="qr-result" style="font-size:12px;text-align:center;color:#93c5fd;min-height:18px;margin-bottom:6px;"></div>
+    <button class="modal-btn primary" id="qr-sim-btn">Simulasi Hasil Scan QR</button>
+    <button class="modal-btn" data-close-modal="modal-qr">Tutup</button>
+  </div>
+</div>
+
+<!-- MODAL: POWER MENU -->
+<div class="modal-backdrop" id="modal-power">
+  <div class="modal-sheet glass">
+    <div class="modal-title">Daya &amp; Layar</div>
+    <div class="power-track" id="power-track">
+      <span class="power-track-label">geser untuk mematikan</span>
+      <div class="power-thumb" id="power-thumb">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+          <path d="M12 3v9"/>
+          <path d="M6.8 6.8a8 8 0 1 0 10.4 0"/>
+        </svg>
+      </div>
+    </div>
+    <button class="modal-btn primary" id="power-lock">Kunci Layar (Aksesibilitas)</button>
+    <button class="modal-btn danger" id="power-native">Dialog Daya Android</button>
+    <button class="modal-btn" data-close-modal="modal-power">Batal</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  var appState = {
+    page: 0,
+    editMode: false,
+    airplane: false,
+    airdrop: 'contacts', // off | contacts | everyone
+    wifi: true,
+    cellular: true,
+    bluetooth: true,
+    hotspot: false,
+    vpn: false,
+    rotationLock: true,
+    silent: false,
+    focus: 'off',
+    flashlight: false,
+    mirroring: false,
+    brightness: 78,
+    volume: 62,
+    battery: 100,
+    extra1: false,
+    extra2: false,
+    activeModal: null,
+    isPlaying: false,
+    trackIndex: 0,
+    trackPos: 0,
+    tracks: [
+      { title: 'Liquid Horizon', artist: 'Yuda Audio Lab', duration: 204 },
+      { title: 'Midnight Glass', artist: 'MIUI Ambient', duration: 178 },
+      { title: 'Kivotos Rain', artist: 'Synth Demo', duration: 246 }
+    ]
+  };
+
+  var toastTimer = null;
+  var playTimer = null;
+  var timerInterval = null;
+  var timerRemaining = 300;
+  var timerRunning = false;
+  var activeStream = null;
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function callBridge(action, value) {
+    var a = String(action || '');
+    var v = (value === undefined || value === null) ? '' : String(value);
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.callBridge === 'function') {
+        window.AndroidBridge.callBridge(a, v);
+      }
+    } catch (err) {}
+  }
+
+  function haptic() {
+    callBridge('haptic', '');
+  }
+
+  function showIslandToast(msg) {
+    var island = $('dynamic-island');
+    var txt = $('island-text');
+    if (!island || !txt) return;
+    txt.textContent = msg;
+    island.classList.add('expanded');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      if (!appState.isPlaying) {
+        island.classList.remove('expanded');
+      } else {
+        txt.textContent = appState.tracks[appState.trackIndex].title;
+      }
+    }, 1800);
+  }
+
+  function updateBatteryUI(pct) {
+    appState.battery = Math.max(0, Math.min(100, Math.round(pct)));
+    var txt = $('battery-pct');
+    var fill = $('battery-fill');
+    if (txt) txt.textContent = appState.battery + '%';
+    if (fill) {
+      fill.style.width = appState.battery + '%';
+      if (appState.battery <= 20) fill.classList.add('low');
+      else fill.classList.remove('low');
+    }
+  }
+
+  function renderVolumeIcon(pct) {
+    var wrap = $('vol-icon-wrap');
+    if (!wrap) return;
+    var color = pct < 18 ? '#94a3b8' : '#0a84ff';
+    var w1 = pct >= 15 ? '<path d="M15.5 8.5a5 5 0 0 1 0 7" stroke="' + color + '" stroke-width="2" fill="none" stroke-linecap="round"/>' : '';
+    var w2 = pct >= 60 ? '<path d="M18.5 5.8a9 9 0 0 1 0 12.4" stroke="' + color + '" stroke-width="2" fill="none" stroke-linecap="round"/>' : '';
+    var mute = pct <= 2 ? '<path d="M16 9l5 6M21 9l-5 6" stroke="#ff453a" stroke-width="2.2" stroke-linecap="round"/>' : '';
+    wrap.innerHTML =
+      '<svg width="26" height="26" viewBox="0 0 24 24">' +
+      '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z" fill="' + color + '"/>' +
+      w1 + w2 + mute +
+      '</svg>';
+  }
+
+  function setBrightness(pct, silent) {
+    var clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    appState.brightness = clamped;
+    var fill = $('slider-bright-fill');
+    if (fill) fill.style.height = clamped + '%';
+    // Safe dim overlay cap (max 0.72) so screen never turns pitch black
+    var overlay = $('brightness-overlay');
+    if (overlay) {
+      overlay.style.opacity = ((100 - clamped) / 100 * 0.72).toFixed(3);
+    }
+    if (!silent) {
+      callBridge('brightness', clamped);
+    }
+  }
+
+  function setVolume(pct, silent) {
+    var clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    appState.volume = clamped;
+    var fill = $('slider-vol-fill');
+    if (fill) fill.style.height = clamped + '%';
+    var hFill = $('p1-vol-fill');
+    if (hFill) hFill.style.width = clamped + '%';
+    renderVolumeIcon(clamped);
+    if (!silent) {
+      callBridge('volume', clamped);
+    }
+  }
+
+  function syncToggleUI() {
+    var airBtn = $('btn-airplane');
+    if (airBtn) airBtn.className = 'conn-btn' + (appState.airplane ? ' active-orange' : '');
+
+    var adBtn = $('btn-airdrop');
+    if (adBtn) adBtn.className = 'conn-btn' + (appState.airdrop !== 'off' ? ' active-blue' : '');
+
+    var wifiBtn = $('btn-wifi');
+    if (wifiBtn) wifiBtn.className = 'conn-btn' + (appState.wifi && !appState.airplane ? ' active-blue' : '');
+
+    if ($('status-wifi-icon')) $('status-wifi-icon').style.display = appState.airplane ? 'none' : 'block';
+    if ($('status-airplane-icon')) $('status-airplane-icon').style.display = appState.airplane ? 'block' : 'none';
+
+    if ($('mini-cell')) $('mini-cell').className = 'mini-dot' + (appState.cellular && !appState.airplane ? ' green' : '');
+    if ($('mini-bt')) $('mini-bt').className = 'mini-dot' + (appState.bluetooth && !appState.airplane ? ' blue' : '');
+    if ($('mini-hotspot')) $('mini-hotspot').className = 'mini-dot' + (appState.hotspot ? ' green' : '');
+    if ($('mini-vpn')) $('mini-vpn').className = 'mini-dot' + (appState.vpn ? ' purple' : '');
+
+    if ($('btn-rotation')) $('btn-rotation').className = 'circle-tile wiggle' + (appState.rotationLock ? ' glow-green' : '');
+    if ($('btn-silent')) $('btn-silent').className = 'circle-tile wiggle' + (appState.silent ? ' glow-red' : '');
+    if ($('btn-flash')) $('btn-flash').className = 'circle-tile wiggle ' + (appState.flashlight ? 'glow-rose-bright' : 'glow-rose');
+    if ($('torch-overlay')) $('torch-overlay').className = appState.flashlight ? 'on' : '';
+    if ($('btn-mirror')) $('btn-mirror').className = 'circle-tile wiggle' + (appState.mirroring ? ' glow-green' : '');
+
+    var focusNames = {
+      off: 'Focus',
+      dnd: 'Jangan Ganggu',
+      sleep: 'Tidur',
+      work: 'Kerja',
+      personal: 'Pribadi'
+    };
+    if ($('focus-label')) $('focus-label').textContent = focusNames[appState.focus] || 'Focus';
+    if ($('btn-focus')) {
+      $('btn-focus').className = 'focus-pill glass wiggle' + (appState.focus !== 'off' ? ' active' : '');
+    }
+
+    var opts = document.querySelectorAll('.focus-opt');
+    for (var i = 0; i < opts.length; i++) {
+      var mode = opts[i].getAttribute('data-focus');
+      opts[i].className = 'focus-opt' + (mode === appState.focus ? ' selected' : '');
+    }
+
+    // Page 2 Connectivity Sync
+    if ($('cr-icon-air')) $('cr-icon-air').className = 'conn-row-icon' + (appState.airplane ? ' orange' : '');
+    if ($('conn-air-sub')) $('conn-air-sub').textContent = appState.airplane ? 'Aktif' : 'Mati';
+
+    if ($('cr-icon-cell')) $('cr-icon-cell').className = 'conn-row-icon' + (appState.cellular && !appState.airplane ? ' green' : '');
+    if ($('conn-cell-sub')) $('conn-cell-sub').textContent = appState.cellular && !appState.airplane ? 'Aktif (Panel MIUI)' : 'Mati';
+
+    if ($('cr-icon-wifi')) $('cr-icon-wifi').className = 'conn-row-icon' + (appState.wifi && !appState.airplane ? ' blue' : '');
+    if ($('conn-wifi-sub')) $('conn-wifi-sub').textContent = appState.wifi && !appState.airplane ? 'Aktif (Ketuk untuk Panel Wi-Fi)' : 'Mati';
+
+    if ($('cr-icon-bt')) $('cr-icon-bt').className = 'conn-row-icon' + (appState.bluetooth && !appState.airplane ? ' blue' : '');
+    if ($('conn-bt-sub')) $('conn-bt-sub').textContent = appState.bluetooth && !appState.airplane ? 'Aktif' : 'Mati';
+
+    var adMap = { off: 'Mati', contacts: 'Hanya Kontak', everyone: 'Semua Orang (10 mnt)' };
+    if ($('cr-icon-ad')) $('cr-icon-ad').className = 'conn-row-icon' + (appState.airdrop !== 'off' ? ' blue' : '');
+    if ($('conn-airdrop-sub')) $('conn-airdrop-sub').textContent = adMap[appState.airdrop] || 'Mati';
+
+    if ($('cr-icon-hs')) $('cr-icon-hs').className = 'conn-row-icon' + (appState.hotspot ? ' green' : '');
+    if ($('conn-hs-sub')) $('conn-hs-sub').textContent = appState.hotspot ? 'Aktif' : 'Mati';
+
+    if ($('cr-icon-vpn')) $('cr-icon-vpn').className = 'conn-row-icon' + (appState.vpn ? ' purple' : '');
+    if ($('conn-vpn-sub')) $('conn-vpn-sub').textContent = appState.vpn ? 'Terhubung' : 'Tidak Terhubung';
+  }
+
+  function goToPage(index) {
+    appState.page = Math.max(0, Math.min(2, index));
+    var track = $('pager-track');
+    if (track) track.style.transform = 'translateY(-' + (appState.page * 100) + '%)';
+    var railBtns = document.querySelectorAll('.rail-btn');
+    for (var i = 0; i < railBtns.length; i++) {
+      var p = parseInt(railBtns[i].getAttribute('data-page'), 10);
+      railBtns[i].className = 'rail-btn' + (p === appState.page ? ' active' : '');
+    }
+    haptic();
+  }
+
+  /* Media Controls */
+  function formatTime(sec) {
+    var m = Math.floor(sec / 60);
+    var s = Math.floor(sec % 60);
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function syncMediaUI() {
+    var t = appState.tracks[appState.trackIndex];
+    var playSvg = '<polygon points="6 4 20 12 6 20 6 4"/>';
+    var pauseSvg = '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>';
+
+    if ($('np-title')) $('np-title').textContent = appState.isPlaying ? t.title : 'Not Playing';
+    if ($('np-artist')) $('np-artist').textContent = appState.isPlaying ? t.artist : '';
+    if ($('np-art')) $('np-art').className = 'album-thumb' + (appState.isPlaying ? ' playing' : '');
+    if ($('play-icon')) $('play-icon').innerHTML = appState.isPlaying ? pauseSvg : playSvg;
+
+    if ($('p1-title')) $('p1-title').textContent = t.title;
+    if ($('p1-artist')) $('p1-artist').textContent = t.artist;
+    if ($('p1-art')) $('p1-art').className = 'p1-art' + (appState.isPlaying ? ' playing' : '');
+    if ($('p1-play-icon')) $('p1-play-icon').innerHTML = appState.isPlaying ? pauseSvg : playSvg;
+    if ($('p1-time-tot')) $('p1-time-tot').textContent = formatTime(t.duration);
+    if ($('p1-time-cur')) $('p1-time-cur').textContent = formatTime(appState.trackPos);
+    if ($('p1-progress-fill')) {
+      $('p1-progress-fill').style.width = ((appState.trackPos / t.duration) * 100).toFixed(1) + '%';
+    }
+
+    var eq = $('island-eq');
+    var island = $('dynamic-island');
+    if (eq) eq.className = 'island-eq' + (appState.isPlaying ? ' playing' : '');
+    if (island && appState.isPlaying) {
+      $('island-text').textContent = t.title;
+      island.classList.add('expanded');
+    } else if (island && !toastTimer) {
+      island.classList.remove('expanded');
+    }
+
+    var items = document.querySelectorAll('.track-item');
+    for (var i = 0; i < items.length; i++) {
+      var idx = parseInt(items[i].getAttribute('data-track'), 10);
+      items[i].className = 'track-item' + (idx === appState.trackIndex ? ' active' : '');
+    }
+  }
+
+  function togglePlay() {
+    appState.isPlaying = !appState.isPlaying;
+    haptic();
+    if (appState.isPlaying) {
+      if (playTimer) clearInterval(playTimer);
+      playTimer = setInterval(function () {
+        var t = appState.tracks[appState.trackIndex];
+        appState.trackPos += 1;
+        if (appState.trackPos >= t.duration) {
+          appState.trackIndex = (appState.trackIndex + 1) % appState.tracks.length;
+          appState.trackPos = 0;
+        }
+        syncMediaUI();
+      }, 1000);
+      showIslandToast(appState.tracks[appState.trackIndex].title);
+    } else {
+      if (playTimer) {
+        clearInterval(playTimer);
+        playTimer = null;
+      }
+      showIslandToast('Dijeda');
+    }
+    syncMediaUI();
+  }
+
+  function stepTrack(delta) {
+    appState.trackIndex = (appState.trackIndex + delta + appState.tracks.length) % appState.tracks.length;
+    appState.trackPos = 0;
+    syncMediaUI();
+    showIslandToast(appState.tracks[appState.trackIndex].title);
+    haptic();
+  }
+
+  /* Modals + Camera Stream */
+  function stopCameraStream() {
+    if (activeStream) {
+      var tracks = activeStream.getTracks();
+      for (var i = 0; i < tracks.length; i++) {
+        tracks[i].stop();
+      }
+      activeStream = null;
+    }
+    var cv = $('cam-video');
+    var qv = $('qr-video');
+    if (cv) { cv.srcObject = null; cv.style.display = 'none'; }
+    if (qv) { qv.srcObject = null; qv.style.display = 'none'; }
+    if ($('cam-fallback')) $('cam-fallback').style.display = 'block';
+    if ($('qr-fallback')) $('qr-fallback').style.display = 'block';
+  }
+
+  function startCameraPreview(videoEl, fallbackEl) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+      .then(function (stream) {
+        activeStream = stream;
+        if (videoEl) {
+          videoEl.srcObject = stream;
+          videoEl.style.display = 'block';
+        }
+        if (fallbackEl) fallbackEl.style.display = 'none';
+      })
+      .catch(function () {
+        if (fallbackEl) fallbackEl.style.display = 'block';
+      });
+  }
+
+  function openModal(id) {
+    closeAllModals();
+    var el = $(id);
+    if (!el) return;
+    el.classList.add('open');
+    appState.activeModal = id;
+    haptic();
+    if (id === 'modal-camera') {
+      startCameraPreview($('cam-video'), $('cam-fallback'));
+    } else if (id === 'modal-qr') {
+      startCameraPreview($('qr-video'), $('qr-fallback'));
+    }
+  }
+
+  function closeAllModals() {
+    var list = document.querySelectorAll('.modal-backdrop');
+    for (var i = 0; i < list.length; i++) {
+      list[i].classList.remove('open');
+    }
+    appState.activeModal = null;
+    stopCameraStream();
+  }
+
+  /* Slider Pointer Binding */
+  function bindVerticalSlider(el, onChange) {
+    if (!el) return;
+    var dragging = false;
+    function update(clientY) {
+      var rect = el.getBoundingClientRect();
+      var ratio = (rect.bottom - clientY) / rect.height;
+      onChange(Math.max(0, Math.min(1, ratio)) * 100);
+    }
+    el.addEventListener('pointerdown', function (e) {
+      dragging = true;
+      e.stopPropagation();
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+      update(e.clientY);
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!dragging) return;
+      e.stopPropagation();
+      update(e.clientY);
+    });
+    el.addEventListener('pointerup', function (e) {
+      dragging = false;
+      e.stopPropagation();
+    });
+    el.addEventListener('pointercancel', function () {
+      dragging = false;
+    });
+  }
+
+  function bindHorizontalSlider(el, onChange) {
+    if (!el) return;
+    var dragging = false;
+    function update(clientX) {
+      var rect = el.getBoundingClientRect();
+      var ratio = (clientX - rect.left) / rect.width;
+      onChange(Math.max(0, Math.min(1, ratio)) * 100);
+    }
+    el.addEventListener('pointerdown', function (e) {
+      dragging = true;
+      e.stopPropagation();
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+      update(e.clientX);
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!dragging) return;
+      e.stopPropagation();
+      update(e.clientX);
+    });
+    el.addEventListener('pointerup', function (e) {
+      dragging = false;
+      e.stopPropagation();
+    });
+  }
+
+  /* Swipe Navigation */
+  function bindVerticalSwipe() {
+    var vp = $('pager-viewport');
+    if (!vp) return;
+    var startY = 0;
+    var startX = 0;
+    var tracking = false;
+
+    vp.addEventListener('touchstart', function (e) {
+      if (appState.activeModal) return;
+      var target = e.target;
+      if (target && target.closest && (target.closest('.v-slider') || target.closest('.h-slider'))) return;
+      startY = e.touches[0].clientY;
+      startX = e.touches[0].clientX;
+      tracking = true;
+    }, { passive: true });
+
+    vp.addEventListener('touchend', function (e) {
+      if (!tracking || appState.activeModal) return;
+      tracking = false;
+      var dy = e.changedTouches[0].clientY - startY;
+      var dx = Math.abs(e.changedTouches[0].clientX - startX);
+      if (Math.abs(dy) > 54 && Math.abs(dy) > dx * 1.2) {
+        if (dy < 0 && appState.page < 2) goToPage(appState.page + 1);
+        else if (dy > 0 && appState.page > 0) goToPage(appState.page - 1);
+      }
+    }, { passive: true });
+  }
+
+  /* Timer Logic */
+  function renderTimer() {
+    var m = Math.floor(timerRemaining / 60);
+    var s = timerRemaining % 60;
+    if ($('timer-display')) {
+      $('timer-display').textContent = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+    }
+    if ($('timer-toggle')) {
+      $('timer-toggle').textContent = timerRunning ? 'Jeda' : 'Mulai';
+    }
+  }
+
+  /* Calculator Logic */
+  var calcCur = '0';
+  var calcPrev = null;
+  var calcOp = null;
+  var calcReset = false;
+
+  function renderCalc() {
+    if ($('calc-display')) $('calc-display').textContent = calcCur;
+    if ($('calc-expr')) {
+      $('calc-expr').textContent = (calcPrev !== null && calcOp) ? (calcPrev + ' ' + calcOp) : '';
+    }
+  }
+
+  function handleCalc(key) {
+    haptic();
+    if (key === 'AC') {
+      calcCur = '0';
+      calcPrev = null;
+      calcOp = null;
+      calcReset = false;
+    } else if (key === 'neg') {
+      if (calcCur !== '0') {
+        calcCur = calcCur.charAt(0) === '-' ? calcCur.slice(1) : '-' + calcCur;
+      }
+    } else if (key === '%') {
+      calcCur = String(parseFloat(calcCur || '0') / 100);
+    } else if (key === '+' || key === '-' || key === '*' || key === '/') {
+      if (calcPrev !== null && calcOp && !calcReset) {
+        handleCalc('=');
+      }
+      calcPrev = parseFloat(calcCur || '0');
+      calcOp = key;
+      calcReset = true;
+    } else if (key === '=') {
+      if (calcPrev !== null && calcOp) {
+        var b = parseFloat(calcCur || '0');
+        var res = 0;
+        if (calcOp === '+') res = calcPrev + b;
+        else if (calcOp === '-') res = calcPrev - b;
+        else if (calcOp === '*') res = calcPrev * b;
+        else if (calcOp === '/') res = b === 0 ? NaN : calcPrev / b;
+        calcCur = isNaN(res) ? 'Error' : String(Number(res.toPrecision(10)));
+        calcPrev = null;
+        calcOp = null;
+        calcReset = true;
+      }
+    } else {
+      if (calcReset || calcCur === 'Error') {
+        calcCur = key === '.' ? '0.' : key;
+        calcReset = false;
+      } else if (key === '.') {
+        if (calcCur.indexOf('.') === -1) calcCur += '.';
+      } else {
+        calcCur = calcCur === '0' ? key : (calcCur.length < 12 ? calcCur + key : calcCur);
+      }
+    }
+    renderCalc();
+  }
+
+  /* Power Slider */
+  function bindPowerSlider() {
+    var track = $('power-track');
+    var thumb = $('power-thumb');
+    if (!track || !thumb) return;
+    var dragging = false;
+    var startX = 0;
+    var curX = 0;
+
+    thumb.addEventListener('pointerdown', function (e) {
+      dragging = true;
+      startX = e.clientX;
+      try { thumb.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+
+    thumb.addEventListener('pointermove', function (e) {
+      if (!dragging) return;
+      var maxDist = track.clientWidth - thumb.clientWidth - 8;
+      curX = Math.max(0, Math.min(maxDist, e.clientX - startX));
+      thumb.style.transform = 'translateX(' + curX + 'px)';
+    });
+
+    function finish() {
+      if (!dragging) return;
+      dragging = false;
+      var maxDist = track.clientWidth - thumb.clientWidth - 8;
+      if (curX > maxDist * 0.78) {
+        callBridge('power', '');
+        showIslandToast('Membuka Menu Daya');
+        closeAllModals();
+      }
+      curX = 0;
+      thumb.style.transform = 'translateX(0px)';
+    }
+
+    thumb.addEventListener('pointerup', finish);
+    thumb.addEventListener('pointercancel', finish);
+  }
+
+  /* Event Wiring */
+  function initEvents() {
+    // Top bar
+    $('btn-edit').addEventListener('click', function () {
+      appState.editMode = !appState.editMode;
+      var root = $('app-root');
+      var btn = $('btn-edit');
+      if (appState.editMode) {
+        root.classList.add('editing-mode');
+        btn.classList.add('editing');
+        btn.textContent = 'Selesai';
+        showIslandToast('Mode Edit Aktif');
+      } else {
+        root.classList.remove('editing-mode');
+        btn.classList.remove('editing');
+        btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+        showIslandToast('Tata Letak Disimpan');
+      }
+      haptic();
+    });
+
+    $('btn-power').addEventListener('click', function () { openModal('modal-power'); });
+
+    // Jump Rail
+    var railBtns = document.querySelectorAll('.rail-btn');
+    for (var i = 0; i < railBtns.length; i++) {
+      railBtns[i].addEventListener('click', function () {
+        goToPage(parseInt(this.getAttribute('data-page'), 10));
+      });
+    }
+
+    // Connectivity toggles (Page 0)
+    $('btn-airplane').addEventListener('click', function () {
+      appState.airplane = !appState.airplane;
+      syncToggleUI();
+      showIslandToast(appState.airplane ? 'Mode Pesawat Aktif' : 'Mode Pesawat Mati');
+      callBridge('airplane', appState.airplane ? 'on' : 'off');
+      haptic();
+    });
+
+    function cycleAirdrop() {
+      appState.airdrop = appState.airdrop === 'off' ? 'contacts' : (appState.airdrop === 'contacts' ? 'everyone' : 'off');
+      syncToggleUI();
+      showIslandToast('AirDrop: ' + (appState.airdrop === 'off' ? 'Mati' : (appState.airdrop === 'contacts' ? 'Kontak' : 'Semua')));
+      haptic();
+    }
+    $('btn-airdrop').addEventListener('click', cycleAirdrop);
+
+    $('btn-wifi').addEventListener('click', function () {
+      appState.wifi = !appState.wifi;
+      syncToggleUI();
+      showIslandToast(appState.wifi ? 'Wi-Fi: Membuka Panel' : 'Wi-Fi Nonaktif');
+      callBridge('wifi', appState.wifi ? 'on' : 'off');
+      haptic();
+    });
+
+    $('btn-mini-conn').addEventListener('click', function () { goToPage(2); });
+
+    // Connectivity Page 2 rows
+    $('conn-airplane').addEventListener('click', function () { $('btn-airplane').click(); });
+    $('conn-cellular').addEventListener('click', function () {
+      appState.cellular = !appState.cellular;
+      syncToggleUI();
+      callBridge('cellular', appState.cellular ? 'on' : 'off');
+      showIslandToast('Membuka Panel Data');
+    });
+    $('conn-wifi').addEventListener('click', function () { $('btn-wifi').click(); });
+    $('conn-bluetooth').addEventListener('click', function () {
+      appState.bluetooth = !appState.bluetooth;
+      syncToggleUI();
+      callBridge('bluetooth', appState.bluetooth ? 'on' : 'off');
+      showIslandToast('Membuka Bluetooth');
+    });
+    $('conn-airdrop').addEventListener('click', cycleAirdrop);
+    $('conn-hotspot').addEventListener('click', function () {
+      appState.hotspot = !appState.hotspot;
+      syncToggleUI();
+      showIslandToast(appState.hotspot ? 'Hotspot Aktif' : 'Hotspot Mati');
+      haptic();
+    });
+    $('conn-vpn').addEventListener('click', function () {
+      appState.vpn = !appState.vpn;
+      syncToggleUI();
+      showIslandToast(appState.vpn ? 'VPN Terhubung' : 'VPN Terputus');
+      haptic();
+    });
+    $('p2-btn-lock').addEventListener('click', function () { callBridge('lock_screen', ''); });
+    $('p2-btn-settings').addEventListener('click', function () { callBridge('open_settings', ''); });
+
+    // Media Page 0 & Page 1
+    $('btn-airplay').addEventListener('click', function () { goToPage(1); });
+    $('np-meta').addEventListener('click', function () { goToPage(1); });
+    $('btn-play').addEventListener('click', togglePlay);
+    $('btn-prev').addEventListener('click', function () { stepTrack(-1); });
+    $('btn-next').addEventListener('click', function () { stepTrack(1); });
+    $('p1-play').addEventListener('click', togglePlay);
+    $('p1-prev').addEventListener('click', function () { stepTrack(-1); });
+    $('p1-next').addEventListener('click', function () { stepTrack(1); });
+
+    var trackItems = document.querySelectorAll('.track-item');
+    for (var ti = 0; ti < trackItems.length; ti++) {
+      trackItems[ti].addEventListener('click', function () {
+        appState.trackIndex = parseInt(this.getAttribute('data-track'), 10);
+        appState.trackPos = 0;
+        if (!appState.isPlaying) togglePlay();
+        else syncMediaUI();
+      });
+    }
+
+    var outPills = document.querySelectorAll('.output-pill');
+    for (var oi = 0; oi < outPills.length; oi++) {
+      outPills[oi].addEventListener('click', function () {
+        for (var j = 0; j < outPills.length; j++) outPills[j].classList.remove('active');
+        this.classList.add('active');
+        showIslandToast('Output: ' + this.getAttribute('data-out'));
+        haptic();
+      });
+    }
+
+    bindHorizontalSlider($('p1-progress-track'), function (pct) {
+      var t = appState.tracks[appState.trackIndex];
+      appState.trackPos = Math.round((pct / 100) * t.duration);
+      syncMediaUI();
+    });
+
+    // Middle tiles
+    $('btn-rotation').addEventListener('click', function () {
+      appState.rotationLock = !appState.rotationLock;
+      syncToggleUI();
+      showIslandToast(appState.rotationLock ? 'Rotasi Dikunci' : 'Rotasi Otomatis');
+      callBridge('rotation_lock', appState.rotationLock ? 'on' : 'off');
+      haptic();
+    });
+
+    $('btn-silent').addEventListener('click', function () {
+      appState.silent = !appState.silent;
+      syncToggleUI();
+      showIslandToast(appState.silent ? 'Mode Hening Aktif' : 'Dering Aktif');
+      callBridge('focus', appState.silent ? 'dnd' : 'off');
+      haptic();
+    });
+
+    $('btn-focus').addEventListener('click', function () { openModal('modal-focus'); });
+
+    var focusOpts = document.querySelectorAll('.focus-opt');
+    for (var fi = 0; fi < focusOpts.length; fi++) {
+      focusOpts[fi].addEventListener('click', function () {
+        appState.focus = this.getAttribute('data-focus');
+        syncToggleUI();
+        callBridge('focus', appState.focus);
+        showIslandToast('Focus: ' + (appState.focus === 'off' ? 'Mati' : appState.focus.toUpperCase()));
+        closeAllModals();
+      });
+    }
+
+    // Sliders
+    bindVerticalSlider($('slider-bright'), function (pct) { setBrightness(pct, false); });
+    bindVerticalSlider($('slider-vol'), function (pct) { setVolume(pct, false); });
+    bindHorizontalSlider($('p1-vol-slider'), function (pct) { setVolume(pct, false); });
+
+    // Bottom utility tiles
+    $('btn-flash').addEventListener('click', function () {
+      appState.flashlight = !appState.flashlight;
+      syncToggleUI();
+      showIslandToast(appState.flashlight ? 'Senter Nyala' : 'Senter Mati');
+      callBridge('flashlight', appState.flashlight ? 'on' : 'off');
+      haptic();
+    });
+
+    $('btn-timer').addEventListener('click', function () { openModal('modal-timer'); });
+    $('btn-calc').addEventListener('click', function () { openModal('modal-calc'); });
+    $('btn-camera').addEventListener('click', function () { openModal('modal-camera'); });
+
+    $('btn-mirror').addEventListener('click', function () {
+      appState.mirroring = !appState.mirroring;
+      syncToggleUI();
+      showIslandToast('Membuka Cast Layar');
+      callBridge('screen_mirroring', appState.mirroring ? 'on' : 'off');
+      haptic();
+    });
+
+    $('btn-qr').addEventListener('click', function () { openModal('modal-qr'); });
+
+    // Edit Mode extra slots
+    $('slot-extra-1').addEventListener('click', function () {
+      if (appState.editMode) {
+        appState.extra1 = !appState.extra1;
+        this.className = 'empty-slot' + (appState.extra1 ? ' filled' : '');
+        showIslandToast(appState.extra1 ? 'Tombol Daya ditambahkan' : 'Tombol Daya dihapus');
+      } else {
+        openModal('modal-power');
+      }
+    });
+
+    $('slot-extra-2').addEventListener('click', function () {
+      if (appState.editMode) {
+        appState.extra2 = !appState.extra2;
+        this.className = 'empty-slot' + (appState.extra2 ? ' filled' : '');
+        showIslandToast(appState.extra2 ? 'Tombol Kunci ditambahkan' : 'Tombol Kunci dihapus');
+      } else {
+        callBridge('lock_screen', '');
+      }
+    });
+
+    // Timer Modal
+    var presets = document.querySelectorAll('.timer-preset');
+    for (var pi = 0; pi < presets.length; pi++) {
+      presets[pi].addEventListener('click', function () {
+        if (timerInterval) { clearInterval(timerInterval); timerInterval = null; timerRunning = false; }
+        timerRemaining = parseInt(this.getAttribute('data-sec'), 10);
+        renderTimer();
+      });
+    }
+    $('timer-toggle').addEventListener('click', function () {
+      if (timerRunning) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+        timerRunning = false;
+      } else {
+        timerRunning = true;
+        timerInterval = setInterval(function () {
+          if (timerRemaining > 0) {
+            timerRemaining -= 1;
+            renderTimer();
+          } else {
+            clearInterval(timerInterval);
+            timerInterval = null;
+            timerRunning = false;
+            renderTimer();
+            showIslandToast('Timer Selesai!');
+            haptic();
+          }
+        }, 1000);
+      }
+      renderTimer();
+    });
+    $('timer-reset').addEventListener('click', function () {
+      if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+      timerRunning = false;
+      timerRemaining = 300;
+      renderTimer();
+    });
+    $('timer-native').addEventListener('click', function () { callBridge('timer', ''); });
+
+    // Calc Modal
+    var calcBtns = document.querySelectorAll('.calc-btn');
+    for (var ci = 0; ci < calcBtns.length; ci++) {
+      calcBtns[ci].addEventListener('click', function () {
+        handleCalc(this.getAttribute('data-calc'));
+      });
+    }
+    $('calc-native').addEventListener('click', function () { callBridge('calculator', ''); });
+
+    // Camera Modal
+    $('cam-grid-btn').addEventListener('click', function () {
+      $('cam-grid').classList.toggle('show');
+    });
+    var zooms = document.querySelectorAll('.zoom-pill[data-zoom]');
+    for (var zi = 0; zi < zooms.length; zi++) {
+      zooms[zi].addEventListener('click', function () {
+        for (var j = 0; j < zooms.length; j++) zooms[j].classList.remove('active');
+        this.classList.add('active');
+        var z = this.getAttribute('data-zoom');
+        var v = $('cam-video');
+        if (v) v.style.transform = 'scale(' + z + ')';
+      });
+    }
+    $('cam-shutter').addEventListener('click', function () {
+      var fl = $('camera-flash');
+      fl.style.opacity = '0.9';
+      setTimeout(function () { fl.style.opacity = '0'; }, 140);
+      showIslandToast('Foto Uji Diambil');
+      haptic();
+    });
+    $('cam-native').addEventListener('click', function () { callBridge('camera', ''); });
+
+    // QR Modal
+    $('qr-sim-btn').addEventListener('click', function () {
+      $('qr-result').textContent = 'Terdeteksi: https://github.com/YudaKunz/ios27-control-center';
+      showIslandToast('QR Berhasil Dipindai');
+      haptic();
+    });
+
+    // Power Modal
+    $('power-lock').addEventListener('click', function () {
+      callBridge('lock_screen', '');
+      closeAllModals();
+    });
+    $('power-native').addEventListener('click', function () {
+      callBridge('power', '');
+      closeAllModals();
+    });
+    bindPowerSlider();
+
+    // Modal close buttons & backdrop tap
+    var closeBtns = document.querySelectorAll('[data-close-modal]');
+    for (var cb = 0; cb < closeBtns.length; cb++) {
+      closeBtns[cb].addEventListener('click', closeAllModals);
+    }
+    var backdrops = document.querySelectorAll('.modal-backdrop');
+    for (var bi = 0; bi < backdrops.length; bi++) {
+      backdrops[bi].addEventListener('click', function (e) {
+        if (e.target === this) closeAllModals();
+      });
+    }
+
+    bindVerticalSwipe();
+  }
+
+  /* Android Hardware Sync Callback */
+  window.onAndroidStateReady = function (state) {
+    if (!state || typeof state !== 'object') return;
+    if (typeof state.battery === 'number' && state.battery >= 0 && state.battery <= 100) {
+      updateBatteryUI(state.battery);
+    }
+    if (typeof state.brightness === 'number') {
+      setBrightness(state.brightness, true);
+    }
+    if (typeof state.volume === 'number') {
+      setVolume(state.volume, true);
+    }
+    if (typeof state.rotationLocked === 'boolean') {
+      appState.rotationLock = state.rotationLocked;
+    }
+    if (typeof state.torch === 'boolean') {
+      appState.flashlight = state.torch;
+    }
+    syncToggleUI();
+  };
+
+  function boot() {
+    updateBatteryUI(100);
+    setBrightness(appState.brightness, true);
+    setVolume(appState.volume, true);
+    syncToggleUI();
+    syncMediaUI();
+    renderTimer();
+    renderCalc();
+    initEvents();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
+</script>
+</body>
+</html>
