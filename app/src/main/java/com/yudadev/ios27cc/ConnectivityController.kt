@@ -76,6 +76,8 @@ object ConnectivityController {
         obj.put("dark_mode", isDarkModeOn(appCtx))
         obj.put("airdrop", false)
         obj.put("accessibility_ready", ControlCenterAccessibilityService.instance != null)
+        obj.put("shizuku_ready", ShizukuHelper.isAvailable())
+        obj.put("shizuku_granted", ShizukuHelper.hasPermission())
         return obj.toString()
     }
 
@@ -105,18 +107,18 @@ object ConnectivityController {
         val currentOn = getFeatureState(appCtx, key)
         val targetOn = !currentOn
 
-        // 1. API Native langsung (0ms, tanpa menggerakkan UI sistem)
+        // 1. API Native langsung (Bluetooth Android <=12, Auto-Sync)
         if (tryDirectNativeToggle(appCtx, key, targetOn)) {
             scheduleBroadcastSync(onStateSync)
             return
         }
 
-        // 2. Root shell bila perangkat di-root (0ms, senyap)
+        // 2. Root shell bila perangkat di-root
         if (hasSuBinary()) {
-            val cmd = buildRootCommand(key, targetOn)
-            if (cmd != null) {
+            val rootCmd = buildRootCommand(key, targetOn)
+            if (rootCmd != null) {
                 Thread {
-                    val ok = execSu(cmd)
+                    val ok = execSu(rootCmd)
                     if (ok) {
                         scheduleBroadcastSync(onStateSync)
                     } else {
@@ -127,14 +129,49 @@ object ConnectivityController {
             }
         }
 
-        // 3. WRITE_SECURE_SETTINGS bila izin diberikan sekali via ADB (0ms, senyap)
+        // 3. Shizuku uid 2000 (diam-diam tanpa membuka Quick Settings & tanpa Akun Mi)
+        val shizukuCmd = buildShizukuCommand(key, targetOn)
+        if (shizukuCmd != null && ShizukuHelper.isAvailable()) {
+            if (ShizukuHelper.hasPermission()) {
+                Thread {
+                    val ok = ShizukuHelper.runCommand(shizukuCmd)
+                    if (ok) {
+                        scheduleBroadcastSync(onStateSync)
+                    } else {
+                        mainHandler.post { notifyBlockedSilentToggle(appCtx, key, onStateSync) }
+                    }
+                }.start()
+            } else {
+                showToast(appCtx, "Izinkan Shizuku sekali untuk mengubah ${featureLabel(key)} diam-diam")
+                ControlCenterAccessibilityService.instance?.hideOverlay()
+                mainHandler.postDelayed({
+                    ShizukuHelper.requestPermission { granted ->
+                        if (granted) {
+                            Thread {
+                                val ok = ShizukuHelper.runCommand(shizukuCmd)
+                                if (ok) scheduleBroadcastSync(onStateSync)
+                            }.start()
+                        }
+                    }
+                }, 180L)
+                onStateSync?.invoke()
+            }
+            return
+        }
+
+        // 4. WRITE_SECURE_SETTINGS bila izin tersedia
         if (trySecureSettingsToggle(appCtx, key, targetOn)) {
             scheduleBroadcastSync(onStateSync)
             return
         }
 
-        // 4. Tidak pernah membuka Quick Settings / panel sistem otomatis
+        // 5. Tanpa otomatisasi panel Quick Settings sistem
         notifyBlockedSilentToggle(appCtx, key, onStateSync)
+    }
+
+    private fun showToast(context: Context, msg: String) {
+        activeToast?.cancel()
+        activeToast = Toast.makeText(context, msg, Toast.LENGTH_SHORT).also { it.show() }
     }
 
     private fun notifyBlockedSilentToggle(
@@ -143,14 +180,15 @@ object ConnectivityController {
         onStateSync: (() -> Unit)?
     ) {
         val msg = when (key) {
-            "location" -> "Lokasi butuh izin ADB WRITE_SECURE_SETTINGS agar bisa diubah diam-diam"
-            "battery_saver" -> "Hemat Daya butuh izin ADB WRITE_SECURE_SETTINGS agar bisa diubah diam-diam"
-            "dark_mode" -> "Mode Gelap butuh izin ADB WRITE_SECURE_SETTINGS agar bisa diubah diam-diam"
+            "wifi", "airplane", "data", "nfc" ->
+                "Aktifkan Shizuku agar ${featureLabel(key)} bisa diubah diam-diam tanpa membuka panel sistem"
+            "location" -> "Lokasi diblokir MIUI 12 non-root (butuh WRITE_SECURE_SETTINGS atau Root)"
+            "battery_saver" -> "Hemat Daya diblokir MIUI 12 non-root (butuh WRITE_SECURE_SETTINGS atau Root)"
+            "dark_mode" -> "Mode Gelap diblokir MIUI 12 non-root (butuh WRITE_SECURE_SETTINGS atau Root)"
             "bluetooth" -> "Bluetooth di Android 13+ diblokir tanpa Root atau Shizuku"
-            else -> "${featureLabel(key)} diblokir Android 10+ untuk diubah diam-diam tanpa Root atau Shizuku"
+            else -> "${featureLabel(key)} diblokir Android 10+ untuk diubah diam-diam"
         }
-        activeToast?.cancel()
-        activeToast = Toast.makeText(context, msg, Toast.LENGTH_SHORT).also { it.show() }
+        showToast(context, msg)
         onStateSync?.invoke()
         ControlCenterAccessibilityService.instance?.pushConnectivityState()
     }
@@ -171,9 +209,27 @@ object ConnectivityController {
             onStateSync?.invoke()
             ControlCenterAccessibilityService.instance?.pushConnectivityState()
         }
-        mainHandler.postDelayed({ push() }, 160L)
-        mainHandler.postDelayed({ push() }, 500L)
-        mainHandler.postDelayed({ push() }, 1050L)
+        mainHandler.postDelayed({ push() }, 180L)
+        mainHandler.postDelayed({ push() }, 550L)
+        mainHandler.postDelayed({ push() }, 1100L)
+        mainHandler.postDelayed({ push() }, 1700L)
+    }
+
+    private fun buildShizukuCommand(key: String, targetOn: Boolean): String? {
+        val stateWord = if (targetOn) "enable" else "disable"
+        return when (key) {
+            "wifi" -> "svc wifi $stateWord"
+            "data" -> "svc data $stateWord"
+            "airplane" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    "cmd connectivity airplane-mode $stateWord"
+                } else {
+                    null
+                }
+            }
+            "nfc" -> "svc nfc $stateWord"
+            else -> null
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -250,7 +306,7 @@ object ConnectivityController {
                 "settings put secure location_mode 0"
             }
             "airplane" -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     "cmd connectivity airplane-mode $stateWord"
                 } else {
                     "settings put global airplane_mode_on $flagInt && am broadcast -a android.intent.action.AIRPLANE_MODE --ez state $boolWord"
@@ -308,15 +364,19 @@ object ConnectivityController {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-                if (tm != null) {
-                    return tm.isDataEnabled
+                if (tm != null && tm.isDataEnabled) {
+                    return true
                 }
             }
         } catch (_: SecurityException) {
         } catch (_: Exception) {
         }
+        // Fallback dual-SIM MIUI 12: baca mobile_data0 dan mobile_data1
         return try {
-            Settings.Global.getInt(cr, "mobile_data", 0) != 0
+            val d = Settings.Global.getInt(cr, "mobile_data", 0)
+            val d0 = Settings.Global.getInt(cr, "mobile_data0", 0)
+            val d1 = Settings.Global.getInt(cr, "mobile_data1", 0)
+            d != 0 || d0 != 0 || d1 != 0
         } catch (_: Exception) {
             false
         }
